@@ -12,7 +12,13 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import Iterable
 
-from game_files import HOOK_VALID_NAMES, walk_game
+from game_files import (
+    HOOK_VALID_NAMES,
+    GameFiles,
+    choose_hook_name,
+    find_main_exe,
+    walk_game,
+)
 from pe import (
     ARCH_32,
     ARCH_64,
@@ -46,7 +52,8 @@ STATUS_FOREIGN = "foreign"  # someone else's DLL sits on top of a backup
 METHOD_PROXY = "proxy"
 METHOD_HOOK = "hook"
 
-HOOK_DEFAULT_NAME = "version.dll"
+# Where a game's own version.dll etc. goes while SmokeAPI uses that name.
+HOOK_BACKUP_SUFFIX = ".autosmokeapi-backup"
 
 
 def steam_dll_kind(path: Path) -> str | None:
@@ -83,12 +90,11 @@ class Game:
     name: str = ""
     arch: str = ARCH_UNKNOWN
     appid: str = ""  # Steam app ID, used for the header image lookup
-    # Last patch method applied via this app: "" (none) / "proxy" / "hook".
-    patch_method: str = ""
-    # Hook-mode bookkeeping: where the main .exe is and which hijack DLL name
-    # we used. We need both to revert cleanly.
+    # The game's main .exe. A guess unless exe_confirmed says the user chose it.
     exe_path: str = ""
-    hook_dll_name: str = ""
+    exe_confirmed: bool = False
+    # The SmokeAPI DLL installed for hook mode, "" if none.
+    hook_path: str = ""
     # Whether we deployed a SmokeAPI.config.json the last time we patched.
     config_deployed: bool = False
 
@@ -104,12 +110,6 @@ class Game:
     def backup_path(self) -> Path:
         return backup_path_for(self.dll_path)
 
-    def hook_artifact(self) -> Path | None:
-        """Path of the hook-mode DLL we installed, if any."""
-        if not self.exe_path or not self.hook_dll_name:
-            return None
-        return Path(self.exe_path).parent / self.hook_dll_name
-
     def refresh(self) -> None:
         if self.dll_path.exists():
             self.arch = detect_pe_arch(self.dll_path)
@@ -119,13 +119,14 @@ class Game:
             self.name = detect_game_name(self.dll_path)
         if not self.appid:
             self.appid = detect_appid_for_dll(self.dll_path) or ""
+        hooks = find_hook_installs(self)
+        self.hook_path = str(hooks[0]) if hooks else ""
 
-    def has_proxy_patch(self) -> bool:
-        return proxy_state(self) == _Proxy.PATCHED
-
-    def has_hook_patch(self) -> bool:
-        artifact = self.hook_artifact()
-        return artifact is not None and artifact.exists()
+    def installed_as(self) -> str:
+        """How SmokeAPI is installed right now, e.g. "hook (winhttp.dll)", or ""."""
+        found = ["proxy"] if proxy_state(self) == _Proxy.PATCHED else []
+        found += [f"hook ({hook.name})" for hook in find_hook_installs(self)]
+        return " + ".join(found)
 
     def status(self) -> str:
         state = proxy_state(self)
@@ -133,7 +134,7 @@ class Game:
             return STATUS_FOREIGN
         if state in (_Proxy.NO_ORIGINAL, _Proxy.NO_DLL):
             return STATUS_BROKEN
-        if state == _Proxy.PATCHED or self.has_hook_patch():
+        if state == _Proxy.PATCHED or find_hook_installs(self):
             return STATUS_PATCHED
         return STATUS_MISSING if state == _Proxy.MISSING else STATUS_UNPATCHED
 
@@ -311,42 +312,113 @@ def _revert_proxy(game: Game) -> bool:
     return True
 
 
-# ----- Raw hook-mode primitives --------------------------------------------
+# ----- Hook mode ------------------------------------------------------------
 
-def _patch_hook(game: Game, hook_dll_name: str = HOOK_DEFAULT_NAME) -> None:
-    if hook_dll_name not in HOOK_VALID_NAMES:
-        raise PatchError(f"Invalid hook DLL name: {hook_dll_name}")
+def _hook_folders(game: Game) -> list[Path]:
+    """Folders where a hook DLL for this game can be."""
+    folders = [Path(p).parent for p in (game.hook_path, game.exe_path) if p]
+    folders += [game_root_for(game.dll_path), game.folder]
+    return list(dict.fromkeys(folders))
+
+
+def find_hook_installs(game: Game) -> list[Path]:
+    """SmokeAPI DLLs installed under a hook name, found by looking at the files."""
+    paths = (folder / name for folder in _hook_folders(game) for name in HOOK_VALID_NAMES)
+    return [p for p in paths if p.is_file() and is_smokeapi_dll(p)]
+
+
+def locate_game_files(game: Game, files: GameFiles | None = None) -> GameFiles:
+    """Find the game's .exe and any installed hook. Walks the whole game folder
+    unless `files` is given, so don't call this on the UI thread.
+    """
+    root = game_root_for(game.dll_path)
+    if files is None:
+        files = walk_game(root)
+    if not game.exe_confirmed:
+        exe = find_main_exe(files, root)
+        if exe is not None:
+            game.exe_path = str(exe)
+        elif not Path(game.exe_path).is_file():
+            game.exe_path = ""
+    hooks = find_hook_installs(game) or files.hook_dlls
+    game.hook_path = str(hooks[0]) if hooks else ""
+    return files
+
+
+def _hook_backup(hook: Path) -> Path:
+    return hook.with_name(hook.name + HOOK_BACKUP_SUFFIX)
+
+
+def _install_hook(game: Game, hook_dll_name: str | None) -> tuple[Path, bool]:
+    """Put SmokeAPI next to the .exe. Returns (path, whether it was newly added)."""
     if not game.exe_path:
-        raise PatchError("Hook mode requires the game's main .exe path")
+        raise PatchError("Hook mode needs the game's main .exe, and it could not be found")
     exe = Path(game.exe_path)
-    if not exe.exists():
+    if not exe.is_file():
         raise PatchError(f"Game .exe not found: {exe}")
-
-    # Detect arch from the actual game DLL since the .exe alone doesn't always tell us.
-    target = game.dll_path if game.dll_path.exists() else game.backup_path
-    arch = detect_pe_arch(target) if target.exists() else detect_pe_arch(exe)
+    # The .exe is what loads the hook, so only its architecture matters. The
+    # game may ship both steam_api.dll and steam_api64.dll.
+    arch = detect_pe_arch(exe)
     if arch == ARCH_UNKNOWN:
-        raise PatchError("Could not determine architecture for hook install")
-    game.arch = arch
+        raise PatchError(f"Could not determine architecture of {exe.name}")
 
-    source = _smoke_dll_or_error(arch)
-    target_dll = exe.parent / hook_dll_name
+    name = hook_dll_name or choose_hook_name(exe)
+    if name is None:
+        raise PatchError(
+            "Every hook file this game loads is already used by the game or another mod. "
+            "Pick one yourself under 'Hook file' to replace it (a backup is kept)."
+        )
+    if name not in HOOK_VALID_NAMES:
+        raise PatchError(f"Invalid hook DLL name: {name}")
+
+    target = exe.parent / name
+    backup = _hook_backup(target)
+    is_new = not (target.exists() and is_smokeapi_dll(target))
+    needs_backup = is_new and target.exists()
+    if needs_backup and backup.exists():
+        raise PatchError(f"There is already a backup of {name}: {backup}. Move it away first.")
+
+    temp = _copy_beside(_smoke_dll_or_error(arch), target)
+    moved = False
     try:
-        shutil.copy2(source, target_dll)
+        if needs_backup:
+            os.replace(target, backup)
+            moved = True
+        os.replace(temp, target)
     except OSError as e:
-        raise PatchError(f"Could not write {target_dll}: {e}") from e
+        if moved:
+            _move_quietly(backup, target)
+        _remove_quietly(temp)
+        raise _file_error(f"write {target}", e) from e
+    return target, is_new
 
-    game.hook_dll_name = hook_dll_name
 
-
-def _revert_hook(game: Game) -> None:
-    artifact = game.hook_artifact()
-    if artifact is None or not artifact.exists():
+def _remove_hook(hook: Path) -> None:
+    """Delete our hook DLL, putting back the file it replaced, if any."""
+    if not is_smokeapi_dll(hook):
         return
+    backup = _hook_backup(hook)
     try:
-        artifact.unlink()
+        if backup.exists():
+            os.replace(backup, hook)
+        else:
+            hook.unlink()
     except OSError as e:
-        raise PatchError(f"Could not remove {artifact.name}: {e}") from e
+        raise _file_error(f"remove {hook.name}", e) from e
+
+
+def _tidy_hook_backups(game: Game) -> None:
+    """Clear backups that Steam made pointless by restoring the original itself."""
+    for folder in _hook_folders(game):
+        for name in HOOK_VALID_NAMES:
+            hook = folder / name
+            backup = _hook_backup(hook)
+            if not backup.exists():
+                continue
+            if not hook.exists():
+                _move_quietly(backup, hook)
+            elif _same_content(hook, backup):
+                _remove_quietly(backup)
 
 
 # ----- Config deploy/cleanup -----------------------------------------------
@@ -355,8 +427,8 @@ def _config_target_for(game: Game, method: str) -> Path | None:
     """Where SmokeAPI.config.json belongs for the given method."""
     if method == METHOD_PROXY:
         return game.dll_path.with_name("SmokeAPI.config.json")
-    if method == METHOD_HOOK and game.exe_path:
-        return Path(game.exe_path).parent / "SmokeAPI.config.json"
+    if method == METHOD_HOOK and game.hook_path:
+        return Path(game.hook_path).with_name("SmokeAPI.config.json")
     return None
 
 
@@ -379,37 +451,76 @@ def _cleanup_stale_config(game: Game) -> None:
 
 # ----- High-level patch/revert ---------------------------------------------
 
+def _undo(action, argument) -> None:
+    try:
+        action(argument)
+    except PatchError:
+        pass  # the caller already reports the original error
+
+
+def _locate_hooks(game: Game, *, need_exe: bool) -> list[Path]:
+    """Every hook DLL to clean up. Walks the game folder only when needed."""
+    known = game.exe_confirmed or (not need_exe and (game.exe_path or game.hook_path))
+    # Look before locating too: that can change exe_path to a better guess.
+    hooks = find_hook_installs(game)
+    if not known:
+        hooks += locate_game_files(game).hook_dlls + find_hook_installs(game)
+    return list(dict.fromkeys(hooks))
+
+
+def _check_proxy_can_be_removed(game: Game) -> None:
+    state = proxy_state(game)
+    if state == _Proxy.MISSING:
+        raise PatchError(f"DLL not found: {game.dll_path}")
+    if state == _Proxy.FOREIGN:
+        raise _refuse_foreign(game)
+    if state == _Proxy.NO_ORIGINAL:
+        raise _refuse_no_original(game)
+
+
 def patch_game(
     game: Game,
     *,
     method: str = METHOD_PROXY,
     deploy_config: bool = False,
-    hook_dll_name: str = HOOK_DEFAULT_NAME,
+    hook_dll_name: str | None = None,
 ) -> None:
-    """Apply SmokeAPI in `method` mode, switching cleanly if the game was
-    previously patched with the other method. Also reconciles
-    `SmokeAPI.config.json` with `deploy_config`.
+    """Install SmokeAPI in `method` mode and remove it from the other mode.
+
+    The new install goes in before the old one comes out, and is undone if
+    that fails, so a game never loses a working patch. `hook_dll_name=None`
+    picks a name automatically.
     """
     if method not in (METHOD_PROXY, METHOD_HOOK):
         raise PatchError(f"Unknown patch method: {method}")
 
-    # If switching methods, tear down the old one first so we don't end up
-    # with both installed at once.
-    if method == METHOD_PROXY and game.has_hook_patch():
-        _revert_hook(game)
-    if method == METHOD_HOOK and game.has_proxy_patch():
-        _revert_proxy(game)
-
-    # Wipe any stale config from previous patches (either folder) before we
-    # decide whether to redeploy one in the new location.
+    old_hooks = _locate_hooks(game, need_exe=method == METHOD_HOOK)
     _cleanup_stale_config(game)
 
     if method == METHOD_PROXY:
+        is_new = proxy_state(game) != _Proxy.PATCHED
         _patch_proxy(game)
+        try:
+            for hook in old_hooks:
+                _remove_hook(hook)
+        except PatchError:
+            if is_new:
+                _undo(_revert_proxy, game)
+            raise
+        game.hook_path = ""
     else:
-        _patch_hook(game, hook_dll_name=hook_dll_name)
-
-    game.patch_method = method
+        _check_proxy_can_be_removed(game)
+        target, is_new = _install_hook(game, hook_dll_name)
+        try:
+            for hook in old_hooks:
+                if hook != target:
+                    _remove_hook(hook)
+            _revert_proxy(game)
+        except PatchError:
+            if is_new:
+                _undo(_remove_hook, target)
+            raise
+        game.hook_path = str(target)
 
     if deploy_config and SMOKE_CONFIG.exists():
         target = _config_target_for(game, method)
@@ -427,14 +538,14 @@ def revert_game(game: Game) -> None:
     """Revert whichever patch is currently installed (or recorded). Cleans up
     any deployed SmokeAPI.config.json too.
     """
-    # Hook first: it can be removed even if the proxy side has to refuse.
-    if game.has_hook_patch():
-        _revert_hook(game)
-    game.hook_dll_name = ""
+    # Hooks first: they can be removed even if the proxy side has to refuse.
+    for hook in _locate_hooks(game, need_exe=False):
+        _remove_hook(hook)
+    _tidy_hook_backups(game)
+    game.hook_path = ""
 
     _revert_proxy(game)
     _cleanup_stale_config(game)
-    game.patch_method = ""
     game.config_deployed = False
 
 
@@ -663,6 +774,12 @@ def scan_for_steam_apis(
     return results
 
 
+def _v11_hook_path(raw: dict) -> str:
+    """v1.1 stored the .exe path and the hook's filename separately."""
+    exe, name = raw.get("exe_path"), raw.get("hook_dll_name")
+    return str(Path(exe).with_name(name)) if exe and name else ""
+
+
 @dataclass
 class AppState:
     games: list[Game] = field(default_factory=list)
@@ -689,9 +806,9 @@ class AppState:
                     name=g.get("name", ""),
                     arch=g.get("arch", ARCH_UNKNOWN),
                     appid=g.get("appid", ""),
-                    patch_method=g.get("patch_method", ""),
                     exe_path=g.get("exe_path", ""),
-                    hook_dll_name=g.get("hook_dll_name", ""),
+                    exe_confirmed=bool(g.get("exe_confirmed", False)),
+                    hook_path=g.get("hook_path") or _v11_hook_path(g),
                     config_deployed=bool(g.get("config_deployed", False)),
                 ))
             except TypeError:

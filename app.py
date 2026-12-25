@@ -33,7 +33,6 @@ from core import (
     ARCH_UNKNOWN,
     AppState,
     Game,
-    HOOK_DEFAULT_NAME,
     METHOD_HOOK,
     METHOD_PROXY,
     PatchError,
@@ -434,8 +433,8 @@ class GameRow(ctk.CTkFrame):
             self.status_badge.configure(text="OTHER MOD", fg_color=COLOR_BADGE_ARCH_X86, text_color=COLOR_BADGE_ARCH_X86_TEXT)
 
         # Method + config chip: only meaningful while patched.
-        if status == STATUS_PATCHED and self.game.patch_method:
-            chip = f"via {self.game.patch_method}"
+        if status == STATUS_PATCHED:
+            chip = f"via {self.game.installed_as()}"
             if self.game.config_deployed:
                 chip += "  +  config"
             self.method_chip.configure(text=chip)
@@ -1334,7 +1333,7 @@ class App(RootCls):
             if not picked:
                 self.log(f"Skipped (no .exe selected): {game.name}")
                 continue
-            game.exe_path = picked
+            game.exe_path, game.exe_confirmed = picked, True
             kept.append(row)
         self._save()
         return kept
