@@ -566,3 +566,83 @@ def test_all_text_is_readable(open_app, games, online_info, mode, index):
                 bad.append((type(widget).__name__, label, text, background, round(ratio, 2)))
     assert checked > 40
     assert not bad
+
+
+# ----- Update checks ------------------------------------------------------------------
+
+@pytest.fixture
+def releases(monkeypatch):
+    """releases[repo] = tag, or missing if the check fails. Waits until both were asked."""
+    tags, asked = {}, []
+
+    def latest(repo):
+        asked.append(repo)
+        return app_module.ReleaseInfo(tags[repo], "https://z", "https://evil.example", None) if repo in tags else None
+
+    def install(window):
+        monkeypatch.setattr(app_module, "latest_release", latest)
+        pump(window, lambda: len(asked) == 2 and window._ui_queue.empty())
+        window.update()
+
+    return SimpleNamespace(tags=tags, asked=asked, wait=install)
+
+
+APP, SMOKEAPI = "Maxterino/AutoSmokeAPI", "acidicoala/SmokeAPI"
+
+
+def shown(widget):
+    return bool(widget.winfo_manager())
+
+
+@pytest.mark.parametrize("tag,visible", [
+    ("v99.0.0", True), (f"v{app_module.APP_VERSION}", False), ("v0.1.0", False), (None, False)])
+def test_app_update_notice(open_app, releases, monkeypatch, tag, visible):
+    if tag:
+        releases.tags[APP] = tag
+    opened = []
+    monkeypatch.setattr(app_module.webbrowser, "open", opened.append)
+    window = open_app()
+    releases.wait(window)
+    assert set(releases.asked) == {APP, SMOKEAPI}
+    assert shown(window.app_update_link) is visible
+    if visible:
+        assert window.app_update_link.cget("text") == "Update available! v99.0.0"
+        window._open_app_release()
+        assert opened == ["https://github.com/Maxterino/AutoSmokeAPI/releases/latest"]
+
+
+def test_both_updates_can_be_shown_and_told_apart(open_app, releases, monkeypatch):
+    monkeypatch.setattr(app_module, "file_version", lambda _p: "4.1.3.0")
+    releases.tags.update({APP: "v99.0.0", SMOKEAPI: "v98.0.0"})
+    window = open_app()
+    releases.wait(window)
+    assert shown(window.app_update_link) and shown(window.update_btn)
+    assert window.update_btn.cget("text") == "Update SmokeAPI to v98.0.0"
+    assert "latest" not in window.version_label.cget("text")
+
+
+@pytest.mark.parametrize("installed,tag,text", [
+    ("4.1.3.0", "v4.1.3", "SmokeAPI 4.1.3 (latest)"), ("4.1.3.0", None, "SmokeAPI 4.1.3"),
+    (None, "v4.1.3", "SmokeAPI version unknown")])
+def test_version_line(open_app, releases, monkeypatch, installed, tag, text):
+    monkeypatch.setattr(app_module, "file_version", lambda _p: installed)
+    if tag:
+        releases.tags[SMOKEAPI] = tag
+    window = open_app()
+    releases.wait(window)
+    assert window.version_label.cget("text") == f"AutoSmokeAPI {app_module.APP_VERSION}  ·  {text}"
+    assert not shown(window.update_btn)
+
+
+def test_successful_smokeapi_update_hides_the_button(open_app, releases, monkeypatch, dialogs):
+    versions = iter(["4.1.3.0", "98.0.0.0"])
+    monkeypatch.setattr(app_module, "file_version", lambda _p: next(versions))
+    monkeypatch.setattr(app_module, "install_release", lambda *_, **__: (True, "Updated"))
+    releases.tags[SMOKEAPI] = "v98.0.0"
+    window = open_app()
+    releases.wait(window)
+    window._on_update_smokeapi()
+    idle(window)
+    assert not shown(window.update_btn)
+    assert "SmokeAPI 98.0.0 (latest)" in window.version_label.cget("text")
+    assert "Revert then Patch" not in dialogs.shown[-1][1]

@@ -1,7 +1,4 @@
-"""AutoSmokeAPI - a GUI to apply SmokeAPI (proxy mode) to many Steam games at once.
-
-Theme: white background with lime green (#00ff64) accents.
-"""
+"""AutoSmokeAPI - a GUI to apply SmokeAPI to many Steam games at once."""
 from __future__ import annotations
 
 import ctypes
@@ -84,15 +81,23 @@ from theme import (
     COLOR_BADGE_MISSING,
     COLOR_BADGE_HOVER_DANGER,
     FONT_FAMILY,
+    plain_button,
 )
-from updates import SMOKEAPI_REPO, ReleaseInfo, install_release, is_outdated, latest_release
+from updates import (
+    APP_REPO,
+    SMOKEAPI_REPO,
+    ReleaseInfo,
+    install_release,
+    is_outdated,
+    latest_release,
+)
+from version import APP_VERSION
 
 LOGO_DIR = APP_DIR / "logo"
 LOGO_ICO = LOGO_DIR / "smokeapilogotransparanticon.ico"
-LOGO_PNG = LOGO_DIR / "smokeapilogotransparant.png"
 
-GUI_REPO_URL = "https://github.com/Maxterino/AutoSmokeAPI"
-SMOKEAPI_REPO_URL = "https://github.com/acidicoala/SmokeAPI"
+GUI_REPO_URL = f"https://github.com/{APP_REPO}"
+SMOKEAPI_REPO_URL = f"https://github.com/{SMOKEAPI_REPO}"
 
 if DND_AVAILABLE:
     class _DndCTk(ctk.CTk, TkinterDnD.DnDWrapper):
@@ -630,23 +635,35 @@ class App(RootCls):
             text_color=COLOR_TEXT,
         ).grid(row=0, column=1, sticky="w")
 
-        version_box = ctk.CTkFrame(title_row, fg_color="transparent")
-        version_box.grid(row=0, column=3, sticky="ne", pady=(4, 0))
+        version_box = ctk.CTkFrame(header, fg_color="transparent")
+        version_box.grid(row=0, column=1, rowspan=2, sticky="ne", pady=(4, 0))
 
         self.version_label = ctk.CTkLabel(
             version_box,
             text="",
+            height=18,
             font=(FONT_FAMILY, 11),
             text_color=COLOR_TEXT_FAINT,
             anchor="e",
         )
         self.version_label.pack(side="top", anchor="e")
 
+        # Both stay hidden until the check at startup finds something newer.
+        self.app_update_link = ctk.CTkLabel(
+            version_box,
+            text="",
+            height=18,
+            font=(FONT_FAMILY, 11, "bold", "underline"),
+            text_color=COLOR_ACCENT_DARKER,
+            cursor="hand2",
+        )
+        self.app_update_link.bind("<Button-1>", self._open_app_release)
+        Tooltip(self.app_update_link, "Opens the AutoSmokeAPI download page in your browser")
+
         self.update_btn = ctk.CTkButton(
             version_box,
-            text="Update available!",
+            text="Update SmokeAPI",
             command=self._on_update_smokeapi,
-            width=130,
             height=22,
             corner_radius=11,
             font=(FONT_FAMILY, 10, "bold"),
@@ -655,12 +672,11 @@ class App(RootCls):
             hover_color=COLOR_ACCENT_DARK,
             border_width=0,
         )
-        # Hidden until an update is detected.
         self._smokeapi_release: ReleaseInfo | None = None
 
         ctk.CTkLabel(
             header,
-            text="Apply SmokeAPI proxy-mode DLC unlocker to many Steam games at once.",
+            text="Apply SmokeAPI to many Steam games at once.",
             font=(FONT_FAMILY, 12),
             text_color=COLOR_TEXT_DIM,
             anchor="w",
@@ -673,16 +689,16 @@ class App(RootCls):
         bar.pack(side="top", fill="x", padx=24, pady=(14, 6))
         bar.grid_columnconfigure(2, weight=1)
 
-        self.select_btn = self._make_button(
-            bar, "+  Select game", self._on_select_game, primary=False
+        self.select_btn = plain_button(
+            bar, "+  Select game", self._on_select_game,
+            width=140, height=44, corner_radius=10, font=(FONT_FAMILY, 12, "bold"),
         )
-        self.select_btn.configure(width=140)
         self.select_btn.grid(row=0, column=0, padx=(0, 8), sticky="w")
 
-        self.scan_btn = self._make_button(
-            bar, "Auto-scan Steam", self._on_scan_steam, primary=False
+        self.scan_btn = plain_button(
+            bar, "Auto-scan Steam", self._on_scan_steam,
+            width=150, height=44, corner_radius=10, font=(FONT_FAMILY, 12, "bold"),
         )
-        self.scan_btn.configure(width=150)
         self.scan_btn.grid(row=0, column=1, padx=(0, 8), sticky="w")
 
         self.patch_btn = ctk.CTkButton(
@@ -715,25 +731,6 @@ class App(RootCls):
             border_width=2,
         )
         self.revert_btn.grid(row=0, column=4, sticky="e")
-
-    def _make_button(self, parent, text, command, primary=False):
-        if primary:
-            return ctk.CTkButton(
-                parent, text=text, command=command,
-                height=44, corner_radius=10,
-                font=(FONT_FAMILY, 13, "bold"),
-                text_color=COLOR_ON_ACCENT,
-                fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_DARK,
-                border_width=0,
-            )
-        return ctk.CTkButton(
-            parent, text=text, command=command,
-            height=44, corner_radius=10,
-            font=(FONT_FAMILY, 12, "bold"),
-            text_color=COLOR_TEXT,
-            fg_color=COLOR_BG, hover_color=COLOR_CARD_HOVER,
-            border_color=COLOR_BORDER, border_width=1,
-        )
 
     def _build_options_row(self):
         # Row 1: list-selection helpers on the left, deploy-config on the right.
@@ -885,7 +882,7 @@ class App(RootCls):
 
         config_tooltip = (
             "SmokeAPI.config.json controls how SmokeAPI behaves:\n\n"
-            "• logging - writes debug logs (off by default for performance).\n"
+            "• logging - writes debug logs. Off unless you turn it on: it slows games down.\n"
             "• default_app_status - 'unlocked' (default), 'locked', or 'original'.\n"
             "• override_app_status / override_dlc_status - opt specific DLCs in or out.\n"
             "• auto_inject_inventory - injects inventory items the game queries for.\n"
@@ -1624,38 +1621,48 @@ class App(RootCls):
     def _set_status(self, text: str):
         self.status_label.configure(text=text)
 
+    # ----- Updates -------------------------------------------------------------------
+
     def _check_updates_async(self):
-        self._installed_version = file_version(SMOKE_DLL_64)
-        if self._installed_version:
-            self.version_label.configure(text=f"SmokeAPI {self._installed_version}")
+        """Look for a newer AutoSmokeAPI and SmokeAPI. Runs at every start."""
+        self._show_versions()
 
         def work():
-            info = latest_release(SMOKEAPI_REPO)
-            self._post(lambda: self._update_check_done(self._installed_version, info))
+            for repo, done in ((APP_REPO, self._app_checked), (SMOKEAPI_REPO, self._smokeapi_checked)):
+                release = latest_release(repo)
+                if release is not None:
+                    self._post(lambda done=done, release=release: done(release))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _update_check_done(self, installed: str | None, info):
-        if not info or not info.zip_url:
-            base = installed or "?"
-            self.version_label.configure(text=f"SmokeAPI {base}")
-            return
-        tag = info.tag
-        if installed and is_outdated(installed, tag):
-            self.version_label.configure(
-                text=f"SmokeAPI {installed} → {tag}",
-                text_color=COLOR_ACCENT_DARKER,
-            )
-            self._smokeapi_release = info
-            self.update_btn.pack(side="top", anchor="e", pady=(4, 0))
-            self.log(f"SmokeAPI update available: {tag} (installed {installed})")
+    def _show_versions(self, smokeapi_is_latest: bool = False):
+        self._smokeapi_version = version = file_version(SMOKE_DLL_64)
+        if version is None:
+            smokeapi = "SmokeAPI version unknown"
         else:
-            base = installed or "?"
-            self.version_label.configure(text=f"SmokeAPI {base} (latest)")
-            try:
-                self.update_btn.pack_forget()
-            except tk.TclError:
-                pass
+            smokeapi = f"SmokeAPI {version.removesuffix('.0') if version.count('.') == 3 else version}"
+            smokeapi += " (latest)" if smokeapi_is_latest else ""
+        self.version_label.configure(text=f"AutoSmokeAPI {APP_VERSION}  ·  {smokeapi}")
+
+    def _app_checked(self, release: ReleaseInfo):
+        if is_outdated(APP_VERSION, release.tag):
+            self.app_update_link.configure(text=f"Update available! {release.tag}")
+            self.app_update_link.pack(side="top", anchor="e", after=self.version_label)
+            self.log(f"AutoSmokeAPI {release.tag} is available (you have {APP_VERSION}).")
+
+    def _open_app_release(self, _event=None):
+        webbrowser.open(f"{GUI_REPO_URL}/releases/latest")
+
+    def _smokeapi_checked(self, release: ReleaseInfo):
+        if self._smokeapi_version is None:
+            return
+        if not is_outdated(self._smokeapi_version, release.tag):
+            self._show_versions(smokeapi_is_latest=True)
+        elif release.zip_url:
+            self._smokeapi_release = release
+            self.update_btn.configure(text=f"Update SmokeAPI to {release.tag}")
+            self.update_btn.pack(side="top", anchor="e", pady=(2, 0))
+            self.log(f"SmokeAPI {release.tag} is available (bundled: {self._smokeapi_version}).")
 
     def _on_update_smokeapi(self):
         release = self._smokeapi_release
@@ -1665,8 +1672,8 @@ class App(RootCls):
         if not messagebox.askyesno(
             "Update SmokeAPI?",
             f"Download SmokeAPI {tag} and replace the bundled DLLs?\n\n"
-            "Your existing patched games will keep working - they don't need\n"
-            "to be re-patched unless you want them on the newer SmokeAPI.\n\n"
+            "Games you already patched keep working. Patch them again if you\n"
+            "want them on the newer SmokeAPI too.\n\n"
             "The previous DLLs are backed up as smoke_api*.dll.bak so you can\n"
             "roll back manually if needed.",
             parent=self,
@@ -1681,36 +1688,27 @@ class App(RootCls):
         )
 
     def _update_finished(self, ok: bool, msg: str, tag: str):
-        if ok:
-            self.log(f"Update OK: {msg}")
-            self._set_status(f"SmokeAPI updated to {tag}.")
-            new_version = file_version(SMOKE_DLL_64)
-            self._installed_version = new_version
-            if new_version:
-                self.version_label.configure(
-                    text=f"SmokeAPI {new_version} (latest)",
-                    text_color=COLOR_TEXT_FAINT,
-                )
-            self.update_btn.pack_forget()
-            for r in self.rows.values():
-                r.refresh_status()
-            messagebox.showinfo(
-                "Update complete",
-                f"SmokeAPI updated to {tag}.\n\n"
-                "Newly patched games will use the new version automatically.\n"
-                "Already-patched games keep their currently installed DLL - "
-                "if you want them on the new version, click Revert then Patch.",
-                parent=self,
-            )
-        else:
+        if not ok:
             self.log(f"Update FAILED: {msg}")
             self._set_status("Update failed - see Activity log.")
             messagebox.showerror(
                 "Update failed",
-                f"Couldn't update SmokeAPI:\n\n{msg}\n\n"
-                "Your existing SmokeAPI installation was not changed.",
+                f"Couldn't update SmokeAPI:\n\n{msg}\n\nYour existing SmokeAPI files were not changed.",
                 parent=self,
             )
+            return
+        self.log(f"Update OK: {msg}")
+        self._set_status(f"SmokeAPI updated to {tag}.")
+        self._smokeapi_release = None
+        self.update_btn.pack_forget()
+        self._show_versions(smokeapi_is_latest=True)
+        messagebox.showinfo(
+            "Update complete",
+            f"SmokeAPI updated to {tag}.\n\n"
+            "Newly patched games use it automatically. Games you already patched\n"
+            "keep their current version until you patch them again.",
+            parent=self,
+        )
 
     def _save(self):
         error = save_state(self.state_obj)

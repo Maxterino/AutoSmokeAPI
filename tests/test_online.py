@@ -127,6 +127,7 @@ def test_prefetch_fills_the_cache_and_newer_list_replaces_the_bundled_one(checke
     web = Web(list_body=json.dumps(fresh).encode())
     c = checker(web)
     c.prefetch(["413150", "", "413150"])
+    c._list_thread.join(5)  # the list and the Steam answer arrive in any order
     deadline = time.monotonic() + 5
     while not (web.steam_calls() and c.cached("413150", ()).online) and time.monotonic() < deadline:
         time.sleep(0.02)
