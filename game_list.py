@@ -146,6 +146,7 @@ class GameRow:
         self.status = STATUS_UNPATCHED
         self.chip = ""  # how SmokeAPI is installed, only while patched
         self.thumbnail: ImageTk.PhotoImage | None = None
+        self.no_image = False  # True once we know there is none, so it isn't still loading
         self.selected = tk.BooleanVar(view, value=False)
         self._view = view
         self.selected.trace_add("write", lambda *_: view.redraw(self))
@@ -172,17 +173,23 @@ class GameRow:
         self.refresh_status()
 
     def load_thumbnail(self):
+        self.no_image = not self.game.appid
         if self.game.appid:
             size = tuple(self._view.px(n) for n in THUMB_SIZE)
             images.fetch_async(self.game.appid, lambda path: self._decode(path, size))
 
     def _decode(self, path: Path | None, size: tuple[int, int]):  # on a worker thread
         if path is None:
+            self._view.post(self._show_no_image)
             return
         with Image.open(path) as source:
             picture = source.convert("RGB")
         picture.thumbnail(size, Image.LANCZOS)
         self._view.post(lambda: self._show_thumbnail(picture))
+
+    def _show_no_image(self):
+        self.no_image = True
+        self._view.redraw(self)
 
     def _show_thumbnail(self, picture: Image.Image):
         self.thumbnail = ImageTk.PhotoImage(picture, master=self._view)
@@ -268,6 +275,10 @@ class GameGroup:
     @property
     def thumbnail(self) -> ImageTk.PhotoImage | None:
         return next((row.thumbnail for row in self.rows if row.thumbnail), None)
+
+    @property
+    def no_image(self) -> bool:
+        return all(row.no_image for row in self.rows)
 
 
 class Entry(NamedTuple):
@@ -646,6 +657,8 @@ class GameList(ctk.CTkFrame):
             thumb_w, thumb_h = px(THUMB_SIZE[0]), px(THUMB_SIZE[1])
             if owner.thumbnail is None:
                 shape(px(59), middle - thumb_h // 2, thumb_w, thumb_h, px(6), COLOR_BG_ALT)
+                if owner.no_image:
+                    text(px(59) + thumb_w // 2, middle, "No image", "path", COLOR_TEXT_FAINT)
             else:
                 canvas.create_image(px(59) + thumb_w // 2, middle, image=owner.thumbnail, tags=tag)
             left, room = px(TEXT_LEFT), card.right - px(RIGHT_SIDE + 12) - px(TEXT_LEFT)
