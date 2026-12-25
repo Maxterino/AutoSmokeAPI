@@ -100,8 +100,8 @@ You don't need to re-patch. SmokeAPI talks to Steam at runtime and unlocks any n
 
 AutoSmokeAPI checks for updates every time it starts, and shows both versions in the top-right of the window.
 
-- **Update available!** - there is a new AutoSmokeAPI. The link opens the download page.
-- **Update SmokeAPI** - there is a new SmokeAPI. Click it → confirm → AutoSmokeAPI downloads it, verifies it, and replaces the bundled DLLs.
+- **Update available!** - there is a new AutoSmokeAPI. Click the yellow download button: AutoSmokeAPI downloads and verifies it, closes, installs it and opens again. Your game list is kept. If something goes wrong, your current version stays.
+- **SmokeAPI update!** - there is a new SmokeAPI. Click its button → confirm → AutoSmokeAPI downloads it, verifies it, and replaces the bundled DLLs.
 
 Your already-patched games keep working as-is. If you want them on the newer SmokeAPI, just **Patch** them again.
 
@@ -132,7 +132,7 @@ AutoSmokeAPI uses the internet for these things only:
 
 - **Game cover art** - downloaded once per game from Steam's image servers (`cdn.cloudflare.steamstatic.com`, or `shared.fastly.steamstatic.com` and `steamcdn-a.akamaihd.net` if that fails), then kept in `.image_cache/`.
 - **Online game check** - asks `store.steampowered.com` for the store categories of the games in your list, and downloads the [AreWeAntiCheatYet](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet) anti-cheat list from `raw.githubusercontent.com`. Results are kept in `.online_cache/`.
-- **Updates** - asks `api.github.com` at startup for the latest AutoSmokeAPI and SmokeAPI release. SmokeAPI is only downloaded when you click **Update SmokeAPI**.
+- **Updates** - asks `api.github.com` at startup for the latest AutoSmokeAPI and SmokeAPI release. Updates are only downloaded from `github.com` when you click their download button.
 
 No telemetry. No analytics. No accounts.
 

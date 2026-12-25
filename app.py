@@ -25,6 +25,7 @@ try:
 except ImportError:
     DND_AVAILABLE = False
 
+import self_update
 from core import (
     APP_DIR,
     ARCH_32,
@@ -38,6 +39,7 @@ from core import (
     SORT_OLDEST,
     STATUS_PATCHED,
     STATUS_UNPATCHED,
+    USER_DIR,
     Game,
     PatchError,
     ScanHit,
@@ -59,7 +61,7 @@ from game_files import HOOK_VALID_NAMES, GameFiles, walk_game
 from game_list import GameFilter, GameList, GameRow
 from online import OnlineChecker, OnlineInfo
 from pe import file_version
-from popups import ICON_CLEAR, ICON_FONT, ICON_SEARCH, Dropdown, Popup, Tooltip, attach_popup, info_button
+from popups import ICON_CLEAR, ICON_DOWNLOAD, ICON_FONT, ICON_SEARCH, Dropdown, Popup, RoundButton, Tooltip, attach_popup, info_button
 from theme import (
     COLOR_BG,
     COLOR_BG_ALT,
@@ -73,6 +75,9 @@ from theme import (
     COLOR_ACCENT_DARK,
     COLOR_ACCENT_DARKER,
     COLOR_DANGER,
+    COLOR_WARNING,
+    COLOR_WARNING_DARK,
+    COLOR_WARNING_TEXT,
     COLOR_BADGE_HOVER_DANGER,
     FONT_FAMILY,
     plain_button,
@@ -86,6 +91,9 @@ from updates import (
     latest_release,
 )
 from version import APP_VERSION
+
+# Running as AutoSmokeAPI.exe, not from the source code.
+IS_BUILT = getattr(sys, "frozen", False)
 
 LOGO_DIR = APP_DIR / "logo"
 LOGO_ICO = LOGO_DIR / "smokeapilogotransparanticon.ico"
@@ -276,7 +284,7 @@ class App(RootCls):
         ).grid(row=0, column=1, sticky="w")
 
         version_box = ctk.CTkFrame(header, fg_color="transparent")
-        version_box.grid(row=0, column=1, rowspan=2, sticky="ne", pady=(4, 0))
+        version_box.grid(row=0, column=1, rowspan=2, sticky="ne")
 
         self.version_label = ctk.CTkLabel(
             version_box,
@@ -288,30 +296,14 @@ class App(RootCls):
         )
         self.version_label.pack(side="top", anchor="e")
 
-        # Both stay hidden until the check at startup finds something newer.
-        self.app_update_link = ctk.CTkLabel(
-            version_box,
-            text="",
-            height=18,
-            font=(FONT_FAMILY, 11, "bold", "underline"),
-            text_color=COLOR_ACCENT_DARKER,
-            cursor="hand2",
+        # Both lines stay hidden until the check at startup finds something newer.
+        self.app_update_line, self.app_update_label, self.app_update_btn = self._build_update_line(
+            version_box, self._on_update_app, "Download the new version, install it and restart AutoSmokeAPI",
         )
-        self.app_update_link.bind("<Button-1>", self._open_app_release)
-        Tooltip(self.app_update_link, "Opens the AutoSmokeAPI download page in your browser")
-
-        self.update_btn = ctk.CTkButton(
-            version_box,
-            text="Update SmokeAPI",
-            command=self._on_update_smokeapi,
-            height=22,
-            corner_radius=11,
-            font=(FONT_FAMILY, 10, "bold"),
-            text_color=COLOR_ON_ACCENT,
-            fg_color=COLOR_ACCENT,
-            hover_color=COLOR_ACCENT_DARK,
-            border_width=0,
+        self.smokeapi_update_line, self.smokeapi_update_label, self.update_btn = self._build_update_line(
+            version_box, self._on_update_smokeapi, "Download the new SmokeAPI for the games you patch from now on",
         )
+        self._app_release: ReleaseInfo | None = None
         self._smokeapi_release: ReleaseInfo | None = None
 
         ctk.CTkLabel(
@@ -322,6 +314,21 @@ class App(RootCls):
             anchor="w",
             justify="left",
         ).grid(row=1, column=0, sticky="w", pady=(4, 0))
+
+    @staticmethod
+    def _build_update_line(parent, command: Callable, tooltip: str):
+        line = ctk.CTkFrame(parent, fg_color="transparent")
+        label = ctk.CTkLabel(
+            line, text="", height=22, font=(FONT_FAMILY, 12, "bold"), text_color=COLOR_WARNING_TEXT,
+        )
+        label.pack(side="left", padx=(0, 6))
+        button = RoundButton(
+            line, ICON_DOWNLOAD, 24, command=command, text_color=COLOR_ON_ACCENT,
+            fg_color=COLOR_WARNING, hover_color=COLOR_WARNING_DARK,
+        )
+        button.pack(side="left")
+        Tooltip(button, tooltip)
+        return line, label, button
 
     def _build_action_bar(self):
         # Layout: select | scan | <spacer> | patch | revert
@@ -778,7 +785,7 @@ class App(RootCls):
         return [
             self.patch_btn, self.revert_btn, self.select_btn, self.scan_btn, self.refresh_btn,
             self.remove_all_btn, self.select_all_btn, self.select_none_btn,
-            self.method_menu, self.hook_file_menu, self.config_cb, self.update_btn,
+            self.method_menu, self.hook_file_menu, self.config_cb, self.update_btn, self.app_update_btn,
         ]
 
     def _set_job(self, job: Job):
@@ -1405,12 +1412,50 @@ class App(RootCls):
 
     def _app_checked(self, release: ReleaseInfo):
         if is_outdated(APP_VERSION, release.tag):
-            self.app_update_link.configure(text=f"Update available! {release.tag}")
-            self.app_update_link.pack(side="top", anchor="e", after=self.version_label)
+            self._app_release = release
+            self.app_update_label.configure(text=f"Update available! {release.tag}")
+            self.app_update_line.pack(side="top", anchor="e", after=self.version_label)
             self.log(f"AutoSmokeAPI {release.tag} is available (you have {APP_VERSION}).")
 
-    def _open_app_release(self, _event=None):
-        webbrowser.open(f"{GUI_REPO_URL}/releases/latest")
+    def _on_update_app(self):
+        """Install the new version and restart in it."""
+        release = self._app_release
+        if release is None or self._is_busy():
+            return
+        if not IS_BUILT:
+            self.log("This copy runs from the source code, so it can't replace itself. Opening the download page.")
+            webbrowser.open(f"{GUI_REPO_URL}/releases/latest")
+            return
+        downloading = f"Downloading AutoSmokeAPI {release.tag}…"
+
+        def show_percent(percent: int):
+            text = f"{downloading} {percent}%" if percent < 100 else f"Preparing AutoSmokeAPI {release.tag}…"
+            self._post(lambda: self._set_status(text))
+
+        def work() -> str | None:
+            try:
+                self_update.prepare(release, USER_DIR, show_percent)
+            except self_update.UpdateError as e:
+                return str(e)
+            return None
+
+        self.log(f"Updating AutoSmokeAPI to {release.tag}. It restarts by itself.")
+        self._start_job(Job.UPDATE, downloading, work, self._app_update_ready)
+
+    def _app_update_ready(self, error: str | None):
+        if error is None:
+            try:
+                self_update.start_helper(USER_DIR)
+            except OSError as e:
+                error = str(e)
+        if error is None:
+            self._on_close()
+            return
+        self.log(f"Update FAILED: {error}")
+        self._set_status("Update failed - see Activity log.")
+        messagebox.showerror(
+            "Update failed", f"AutoSmokeAPI couldn't be updated:\n\n{error}\n\nNothing was changed.", parent=self,
+        )
 
     def _smokeapi_checked(self, release: ReleaseInfo):
         if self._smokeapi_version is None:
@@ -1419,8 +1464,8 @@ class App(RootCls):
             self._show_versions(smokeapi_is_latest=True)
         elif release.zip_url:
             self._smokeapi_release = release
-            self.update_btn.configure(text=f"Update SmokeAPI to {release.tag}")
-            self.update_btn.pack(side="top", anchor="e", pady=(2, 0))
+            self.smokeapi_update_label.configure(text=f"SmokeAPI update! {release.tag}")
+            self.smokeapi_update_line.pack(side="top", anchor="e", pady=(1, 0))
             self.log(f"SmokeAPI {release.tag} is available (bundled: {self._smokeapi_version}).")
 
     def _on_update_smokeapi(self):
@@ -1459,7 +1504,7 @@ class App(RootCls):
         self.log(f"Update OK: {msg}")
         self._set_status(f"SmokeAPI updated to {tag}.")
         self._smokeapi_release = None
-        self.update_btn.pack_forget()
+        self.smokeapi_update_line.pack_forget()
         self._show_versions(smokeapi_is_latest=True)
         messagebox.showinfo(
             "Update complete",
@@ -1493,6 +1538,10 @@ class App(RootCls):
 
 
 def main():
+    if self_update.run_helper(sys.argv[1:]):
+        return
+    if IS_BUILT:
+        threading.Thread(target=self_update.clean_up, args=(USER_DIR,), daemon=True).start()
     if not SMOKEAPI_DIR.exists():
         root = tk.Tk()
         root.withdraw()
