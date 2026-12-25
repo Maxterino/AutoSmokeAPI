@@ -22,6 +22,8 @@ No installation. No Python. No setup. Everything is bundled inside the zip.
 
 ### Windows Defender / Chrome may flag the file - this is a false positive
 
+You can check the download yourself, see [Verify your download](#verify-your-download).
+
 The .exe isn't signed (signing certificates cost ~$300/year), so Windows Defender and Chrome's download protection sometimes flag it on heuristics alone. **The source is open and auditable on this repo** - nothing is hidden. The flag means "unknown publisher", not "actually malicious".
 
 If your browser blocks the download:
@@ -35,6 +37,28 @@ If Defender quarantines the .exe after extraction:
 4. Re-download or restore the file
 
 To skip the warning entirely, you can build the .exe yourself - source code is on this repo and `build.bat` does it in one step (see [Build from source](#build-from-source) below).
+
+### Verify your download
+
+Each release lists three ways to check the zip. This applies to version 1.2.0 and newer.
+
+**1. Is it the same file?** Open PowerShell in your download folder and run this with the name of your zip:
+
+```powershell
+Get-FileHash AutoSmokeAPI-v1.2.0.zip
+```
+
+The result must be the same as the **SHA-256** in the release notes. If it isn't, delete the file and download it again. AutoSmokeAPI's own updater does this check for you.
+
+**2. What do virus scanners say?** Open the **VirusTotal report** in the release notes. A few of the roughly 70 scanners may warn: the program is unsigned, made with Python and replaces game DLLs, which looks suspicious to them.
+
+**3. Was it really built from this source code?** GitHub builds the zip and signs a record of the exact code it used. With the [GitHub CLI](https://cli.github.com/) installed and signed in:
+
+```
+gh attestation verify AutoSmokeAPI-v1.2.0.zip --repo Maxterino/AutoSmokeAPI
+```
+
+None of these prove that a program is harmless. Together they show that you have the original file, built from code that anyone can read.
 
 ---
 
