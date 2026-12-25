@@ -109,3 +109,16 @@ def test_failed_save_keeps_the_old_file_and_reports_it(state_file, monkeypatch):
 def test_unwritable_folder_is_reported(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "STATE_FILE", tmp_path / "missing" / "autosmokeapi_state.json")
     assert save_state(AppState())
+
+
+@pytest.mark.parametrize("exe,name", [
+    (r"C:\G\G.exe", "a/b.dll"), (r"C:\G\G.exe", ".."), (r"C:\G\G.exe", "steam_api.dll"),
+    (".", "version.dll"), ("C:\\", "version.dll"),
+])
+def test_nonsense_v11_hook_details_do_not_stop_the_app(state_file, exe, name):
+    state_file.write_text(json.dumps({"games": [
+        {"path": r"C:\G\steam_api64.dll", "exe_path": exe, "hook_dll_name": name}]}), encoding="utf-8")
+    state, _ = load_state()
+    assert len(state.games) == 1
+    assert core.Path(state.games[0].hook_path or "version.dll").name == "version.dll"
+    state.games[0].status()

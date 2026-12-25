@@ -856,7 +856,7 @@ def scan_for_steam_apis(
 def _v11_hook_path(raw: dict) -> str:
     """v1.1 stored the .exe path and the hook's filename separately."""
     exe, name = _text(raw, "exe_path"), _text(raw, "hook_dll_name")
-    return str(Path(exe).with_name(name)) if exe and name else ""
+    return str(Path(exe).parent / name) if exe and name in HOOK_VALID_NAMES else ""
 
 
 def _text(raw: dict, key: str) -> str:
