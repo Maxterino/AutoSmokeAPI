@@ -30,7 +30,7 @@ def test_first_start_has_no_warning(state_file):
 
 def test_round_trip(state_file):
     state = AppState(games=[Game(path=r"C:\G\steam_api64.dll", name="Gäme", exe_confirmed=True)],
-                     patch_method="hook", appearance_mode="dark", deploy_config=True)
+                     patch_method="hook", hook_file="winmm.dll", appearance_mode="dark", deploy_config=True)
     assert save_state(state) is None
     assert load_state() == (state, None)
 
@@ -69,11 +69,12 @@ def test_invalid_games_are_skipped_one_by_one(state_file, games):
 
 def test_wrong_field_types_fall_back(state_file):
     state_file.write_text(json.dumps({
-        "patch_method": ["x"], "appearance_mode": 3,
+        "patch_method": ["x"], "appearance_mode": 3, "hook_file": "evil.dll",
         "games": [{"path": r"C:\G\steam_api64.dll", "name": None, "exe_path": 7, "hook_path": []}],
     }), encoding="utf-8")
     state, _ = load_state()
     assert (state.patch_method, state.appearance_mode) == ("proxy", "light")
+    assert state.hook_file == ""
     game = state.games[0]
     assert (game.name, game.exe_path, game.hook_path) == ("", "", "")
     game.status()

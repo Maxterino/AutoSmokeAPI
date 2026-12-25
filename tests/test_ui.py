@@ -249,3 +249,110 @@ def test_state_problems_are_shown(open_app, tmp_path, monkeypatch):
     window._save()
     window._save()
     assert log_of(window).count("read-only") == 1
+
+
+# ----- Hook file and .exe choice (issue #1) ------------------------------------
+
+@pytest.mark.parametrize("method,visible,hint", [("proxy", False, "Hook mode"), ("hook", True, "hook file")])
+def test_method_row_matches_the_saved_method_at_startup(open_app, method, visible, hint):
+    window = open_app(patch_method=method)
+    assert bool(window.hook_file_box.grid_info()) is visible
+    assert hint in window.method_hint.cget("text")
+
+
+def test_switching_method_shows_the_hook_file_menu(open_app):
+    window = open_app()
+    window.method_var.set("Hook")
+    window._on_method_change()
+    assert window.hook_file_box.grid_info()
+    window.method_var.set("Proxy")
+    window._on_method_change()
+    assert not window.hook_file_box.grid_info()
+
+
+@pytest.mark.parametrize("choice,installed", [("Auto", "version.dll"), ("winhttp.dll", "winhttp.dll")])
+def test_chosen_hook_file_is_used_and_remembered(open_app, games, choice, installed):
+    batch = games(1)
+    window = open_app(batch, patch_method="hook")
+    window.hook_file_var.set(choice)
+    window._on_hook_file_change()
+    window._on_patch()
+    idle(window)
+    root = core.Path(batch[0].path).parent
+    assert (root / installed).read_bytes() == SMOKE[X64]
+    row = next(iter(window.rows.values()))
+    assert f"hook ({installed})" in row.method_chip.cget("text")
+    window._on_close()
+    assert open_app().hook_file_var.get() == choice
+
+
+@pytest.mark.parametrize("method,hook_file,expected,unexpected", [
+    ("proxy", "", "_o.dll", ".exe"),
+    ("hook", "", ".exe", "_o.dll"),
+    ("hook", "winmm.dll", "winmm.dll", "version.dll"),
+])
+def test_confirmation_describes_the_chosen_method(open_app, games, dialogs, method, hook_file, expected, unexpected):
+    window = open_app(games(1), patch_method=method, hook_file=hook_file)
+    dialogs.answer = False
+    window._on_patch()
+    assert window._job == Job.NONE
+    message = dialogs.shown[-1][1]
+    assert expected in message and unexpected not in message
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_existing_file_is_named_before_it_is_replaced(open_app, games, dialogs, monkeypatch, replace):
+    own = make_pe(tag=b"own")
+    batch = games(1, **{"version.dll": own}) + games(2)[1:]
+    window = open_app(batch, patch_method="hook", hook_file="version.dll")
+    monkeypatch.setattr(app_module.messagebox, "askyesno",
+                        lambda title, message, **_: dialogs.shown.append((title, message)) or
+                        (replace if "backed up" in message else True))
+    window._on_patch()
+    idle(window)
+    question = next(m for _, m in dialogs.shown if "backed up" in m)
+    assert "G0" in question and "version.dll" in question and "G1" not in question
+    first, second = (core.Path(g.path).parent / "version.dll" for g in batch)
+    assert first.read_bytes() == (SMOKE[X64] if replace else own)
+    assert second.read_bytes() == SMOKE[X64]
+
+
+def test_chosen_exe_survives_a_restart(open_app, games, monkeypatch):
+    batch = games(1, **{"tools/other.exe": EXE})
+    window = open_app(batch)
+    other = str(core.Path(batch[0].path).parent / "tools" / "other.exe")
+    monkeypatch.setattr(app_module, "ask_game_settings", lambda *_: other)
+    window._open_settings(next(iter(window.rows.values())))
+    idle(window)
+    window._on_close()
+    game = core.load_state()[0].games[0]
+    assert (game.exe_path, game.exe_confirmed) == (other, True)
+
+
+def test_going_back_to_the_automatic_exe(open_app, games, monkeypatch):
+    batch = games(1, **{"tools/other.exe": EXE})
+    batch[0].exe_path, batch[0].exe_confirmed = "x", True
+    window = open_app(batch)
+    monkeypatch.setattr(app_module, "ask_game_settings", lambda *_: "")
+    row = next(iter(window.rows.values()))
+    window._open_settings(row)
+    idle(window)
+    assert (core.Path(row.game.exe_path).name, row.game.exe_confirmed) == ("Game.exe", False)
+
+
+def test_settings_dialog_buttons(open_app, games, monkeypatch, tmp_path):
+    import dialogs as dialogs_module
+    window = open_app(games(1))
+    game = next(iter(window.rows.values())).game
+
+    def open_and(*presses):
+        dialog = dialogs_module.GameSettingsDialog(window, game, "online features")
+        for name in presses:
+            getattr(dialog, name).invoke()
+        return dialog.result
+
+    monkeypatch.setattr(dialogs_module.filedialog, "askopenfilename", lambda **_: str(tmp_path / "picked.exe"))
+    assert open_and("cancel_btn") is None
+    assert open_and("change_btn", "save_btn") == str(tmp_path / "picked.exe")
+    assert open_and("change_btn", "auto_btn", "save_btn") == ""
+    assert open_and("save_btn") is None  # nothing changed

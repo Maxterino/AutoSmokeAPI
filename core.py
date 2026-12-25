@@ -366,6 +366,12 @@ def locate_game_files(game: Game, files: GameFiles | None = None) -> GameFiles:
     return files
 
 
+def hook_conflict(game: Game, name: str) -> Path | None:
+    """The game's or another mod's own file that hooking as `name` would replace."""
+    target = Path(game.exe_path).with_name(name) if game.exe_path else None
+    return target if target and target.exists() and not is_smokeapi_dll(target) else None
+
+
 def _hook_backup(hook: Path) -> Path:
     return hook.with_name(hook.name + HOOK_BACKUP_SUFFIX)
 
@@ -884,12 +890,14 @@ class AppState:
     games: list[Game] = field(default_factory=list)
     deploy_config: bool = False
     patch_method: str = METHOD_PROXY
+    hook_file: str = ""  # hook DLL name chosen by the user, "" = automatic
     appearance_mode: str = "light"  # "light" or "dark"
 
     def to_dict(self) -> dict:
         return {
             "deploy_config": self.deploy_config,
             "patch_method": self.patch_method,
+            "hook_file": self.hook_file,
             "appearance_mode": self.appearance_mode,
             "games": [asdict(g) for g in self.games],
         }
@@ -899,10 +907,12 @@ class AppState:
         raw_games = data.get("games")
         games = [_game_from_dict(g) for g in raw_games] if isinstance(raw_games, list) else []
         method, mode = data.get("patch_method"), data.get("appearance_mode")
+        hook_file = data.get("hook_file")
         return cls(
             games=[g for g in games if g is not None],
             deploy_config=data.get("deploy_config") is True,
             patch_method=method if method in (METHOD_PROXY, METHOD_HOOK) else METHOD_PROXY,
+            hook_file=hook_file if hook_file in HOOK_VALID_NAMES else "",
             appearance_mode=mode if mode in ("light", "dark") else "light",
         )
 

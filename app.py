@@ -46,6 +46,7 @@ from core import (
     detect_game_name,
     find_all_steamapps,
     game_root_for,
+    hook_conflict,
     load_state,
     locate_game_files,
     patch_game,
@@ -54,8 +55,33 @@ from core import (
     scan_for_steam_apis,
     steam_dll_for,
 )
-from game_files import GameFiles, walk_game
+from dialogs import ask_game_settings
+from game_files import HOOK_VALID_NAMES, GameFiles, walk_game
 from pe import file_version
+from theme import (
+    COLOR_BG,
+    COLOR_BG_ALT,
+    COLOR_CARD,
+    COLOR_CARD_HOVER,
+    COLOR_BORDER,
+    COLOR_TEXT,
+    COLOR_TEXT_DIM,
+    COLOR_TEXT_FAINT,
+    COLOR_ACCENT,
+    COLOR_ACCENT_DARK,
+    COLOR_ACCENT_DARKER,
+    COLOR_DANGER,
+    COLOR_WARN,
+    COLOR_BADGE_ARCH_X64,
+    COLOR_BADGE_ARCH_X64_TEXT,
+    COLOR_BADGE_ARCH_X86,
+    COLOR_BADGE_ARCH_X86_TEXT,
+    COLOR_BADGE_UNPATCHED,
+    COLOR_BADGE_UNPATCHED_TEXT,
+    COLOR_BADGE_MISSING,
+    COLOR_BADGE_HOVER_DANGER,
+    FONT_FAMILY,
+)
 from updates import SMOKEAPI_REPO, ReleaseInfo, install_release, is_outdated, latest_release
 
 LOGO_DIR = APP_DIR / "logo"
@@ -65,36 +91,6 @@ LOGO_PNG = LOGO_DIR / "smokeapilogotransparant.png"
 GUI_REPO_URL = "https://github.com/Maxterino/AutoSmokeAPI"
 SMOKEAPI_REPO_URL = "https://github.com/acidicoala/SmokeAPI"
 
-# Each color is (light_mode, dark_mode). CustomTkinter widgets that accept
-# a tuple here will auto-switch when ctk.set_appearance_mode() changes.
-COLOR_BG = ("#FFFFFF", "#0F1411")
-COLOR_BG_ALT = ("#F5F7F5", "#1A201C")
-COLOR_CARD = ("#FFFFFF", "#171E1A")
-COLOR_CARD_HOVER = ("#F0FBF3", "#1F2924")
-COLOR_BORDER = ("#E1E6E1", "#2A332C")
-COLOR_TEXT = ("#0F1B12", "#E8EFE9")
-COLOR_TEXT_DIM = ("#5B6B5F", "#9CA89F")
-COLOR_TEXT_FAINT = ("#8A9590", "#6A766C")
-COLOR_ACCENT = ("#00FF64", "#00FF64")
-COLOR_ACCENT_DARK = ("#00C24C", "#00C24C")
-COLOR_ACCENT_DARKER = ("#009C3D", "#00E058")
-COLOR_DANGER = ("#E5484D", "#FF6B70")
-COLOR_DANGER_HOVER = ("#C03A3F", "#E0484E")
-COLOR_WARN = ("#F0A93B", "#F5B454")
-
-# Soft tints used for status badges (dark variants stay readable but distinct).
-COLOR_BADGE_ARCH_X64 = ("#E8FBEE", "#0F2A18")
-COLOR_BADGE_ARCH_X64_TEXT = ("#009C3D", "#00FF64")
-COLOR_BADGE_ARCH_X86 = ("#FFF5DC", "#3A2F12")
-COLOR_BADGE_ARCH_X86_TEXT = ("#8A6A0F", "#F5B454")
-COLOR_BADGE_UNPATCHED = ("#E8ECEA", "#22282A")
-COLOR_BADGE_UNPATCHED_TEXT = ("#3D4A40", "#A0AAA3")
-COLOR_BADGE_MISSING = ("#FCE7E7", "#3A1E20")
-COLOR_BADGE_HOVER_DANGER = ("#FCE7E7", "#3A1E20")
-
-FONT_FAMILY = "Segoe UI"
-
-
 if DND_AVAILABLE:
     class _DndCTk(ctk.CTk, TkinterDnD.DnDWrapper):
         def __init__(self, *a, **kw):
@@ -103,6 +99,9 @@ if DND_AVAILABLE:
     RootCls = _DndCTk
 else:
     RootCls = ctk.CTk
+
+
+HOOK_FILE_AUTO = "Auto"
 
 
 class Job(Enum):
@@ -215,7 +214,7 @@ class Tooltip:
 class GameRow(ctk.CTkFrame):
     """One row in the games list."""
 
-    def __init__(self, master, game: Game, on_remove, on_toggle, on_open_folder, post):
+    def __init__(self, master, game: Game, on_remove, on_toggle, on_open_folder, on_settings, post):
         super().__init__(
             master,
             fg_color=COLOR_CARD,
@@ -228,6 +227,7 @@ class GameRow(ctk.CTkFrame):
         self._on_remove = on_remove
         self._on_toggle = on_toggle
         self._on_open_folder = on_open_folder
+        self._on_settings = on_settings
         self._post = post  # runs a function on the UI thread
         self._enabled = True
         self.selected = tk.BooleanVar(value=True)
@@ -240,7 +240,7 @@ class GameRow(ctk.CTkFrame):
         self._load_thumbnail_async()
 
     def controls(self) -> list:
-        return [self.checkbox, self.remove_btn]
+        return [self.checkbox, self.settings_btn, self.remove_btn]
 
     def set_enabled(self, enabled: bool):
         self._enabled = enabled
@@ -382,6 +382,23 @@ class GameRow(ctk.CTkFrame):
             command=self._on_open_folder,
         )
         open_btn.pack(side="left", padx=(0, 6))
+
+        self.settings_btn = ctk.CTkButton(
+            actions,
+            text="⋯",
+            width=24,
+            height=24,
+            font=(FONT_FAMILY, 11, "bold"),
+            text_color=COLOR_TEXT,
+            fg_color=COLOR_BG_ALT,
+            hover_color=COLOR_CARD_HOVER,
+            border_color=COLOR_BORDER,
+            border_width=1,
+            corner_radius=8,
+            command=self._on_settings,
+        )
+        self.settings_btn.pack(side="left", padx=(0, 6))
+        Tooltip(self.settings_btn, "Choose this game's .exe and see what was detected")
 
         self.remove_btn = ctk.CTkButton(
             actions,
@@ -769,22 +786,55 @@ class App(RootCls):
         )
         self.method_menu.grid(row=0, column=1, padx=(0, 8))
 
+        # Only shown in Hook mode, see _show_method_options.
+        self.hook_file_box = ctk.CTkFrame(row2, fg_color="transparent")
+        ctk.CTkLabel(
+            self.hook_file_box, text="Hook file:",
+            font=(FONT_FAMILY, 11, "bold"),
+            text_color=COLOR_TEXT_DIM,
+        ).pack(side="left", padx=(0, 6))
+        self.hook_file_var = tk.StringVar(value=self.state_obj.hook_file or HOOK_FILE_AUTO)
+        self.hook_file_menu = ctk.CTkOptionMenu(
+            self.hook_file_box,
+            values=[HOOK_FILE_AUTO, *HOOK_VALID_NAMES],
+            variable=self.hook_file_var,
+            command=self._on_hook_file_change,
+            width=120, height=28,
+            corner_radius=8,
+            font=(FONT_FAMILY, 11, "bold"),
+            text_color=COLOR_TEXT,
+            fg_color=COLOR_BG,
+            button_color=COLOR_ACCENT,
+            button_hover_color=COLOR_ACCENT_DARK,
+            dropdown_fg_color=COLOR_BG,
+            dropdown_hover_color=COLOR_CARD_HOVER,
+            dropdown_text_color=COLOR_TEXT,
+        )
+        self.hook_file_menu.pack(side="left")
+        Tooltip(
+            self.hook_file_menu,
+            "The name SmokeAPI gets next to the game's .exe. Auto picks one the game "
+            "loads and that isn't taken. If DLCs stay locked, try another name.",
+            wraplength=320,
+        )
+
         self.method_hint = ctk.CTkLabel(
             row2,
-            text="Didn't work? Try Hook mode",
+            text="",
+            height=16,
             font=(FONT_FAMILY, 10, "italic"),
             text_color=COLOR_TEXT_FAINT,
         )
-        self.method_hint.grid(row=0, column=2, sticky="w")
+        self.method_hint.grid(row=1, column=0, columnspan=4, sticky="w")
 
         method_tooltip = (
             "Proxy mode (default): SmokeAPI replaces steam_api(64).dll directly.\n"
             "Works for most games whose steam_api lives next to the game .exe.\n\n"
-            "Hook mode (Self-Hook): drops SmokeAPI as version.dll next to the\n"
-            "game's main .exe. Try this if proxy mode doesn't unlock DLCs - "
-            "common for games where steam_api.dll is in a deep subfolder.\n\n"
-            "You can switch methods anytime. Re-patching will tear down the\n"
-            "old install and apply the new one cleanly."
+            "Hook mode (Self-Hook): adds SmokeAPI next to the game's main .exe as\n"
+            "version.dll, winhttp.dll or winmm.dll. Try this if proxy mode doesn't\n"
+            "unlock DLCs - common when steam_api.dll is in a deep subfolder.\n\n"
+            "You can switch methods anytime. Patching again installs the new one\n"
+            "and removes the old one."
         )
         Tooltip(self.method_menu, method_tooltip, delay_ms=500, wraplength=340)
         Tooltip(self.method_hint, method_tooltip, delay_ms=500, wraplength=340)
@@ -806,13 +856,7 @@ class App(RootCls):
         )
         self.config_cb.pack(side="left")
 
-        warn_label = ctk.CTkLabel(
-            cfg_holder,
-            text="May impact performance",
-            font=(FONT_FAMILY, 9, "italic"),
-            text_color=COLOR_WARN,
-        )
-        warn_label.pack(side="left", padx=(6, 0))
+        self._show_method_options()
 
         config_tooltip = (
             "SmokeAPI.config.json controls how SmokeAPI behaves:\n\n"
@@ -825,7 +869,6 @@ class App(RootCls):
             "(e.g. troubleshooting, or a game with a hardcoded DLC list)."
         )
         Tooltip(self.config_cb, config_tooltip, delay_ms=500, wraplength=320)
-        Tooltip(warn_label, config_tooltip, delay_ms=500, wraplength=320)
 
     def _build_games_section(self):
         wrap = ctk.CTkFrame(self, fg_color="transparent")
@@ -1034,7 +1077,7 @@ class App(RootCls):
         controls = [
             self.patch_btn, self.revert_btn, self.select_btn, self.scan_btn, self.refresh_btn,
             self.remove_all_btn, self.select_all_btn, self.select_none_btn,
-            self.method_menu, self.config_cb, self.update_btn,
+            self.method_menu, self.hook_file_menu, self.config_cb, self.update_btn,
         ]
         for row in self.rows.values():
             controls += row.controls()
@@ -1109,6 +1152,7 @@ class App(RootCls):
             on_remove=lambda: self._remove_game(key),
             on_toggle=self._update_count,
             on_open_folder=lambda: self._open_folder(game),
+            on_settings=lambda: self._open_settings(row),
             post=self._post,
         )
         row.pack(fill="x", padx=2, pady=4)
@@ -1293,12 +1337,19 @@ class App(RootCls):
         names = "\n".join(f"  • {r.game.name}" for r in rows[:6])
         return names + (f"\n  …and {len(rows) - 6} more" if len(rows) > 6 else "")
 
+    def _method_summary(self) -> str:
+        if self._current_method() == METHOD_PROXY:
+            return "The original Steamworks DLL will be renamed to *_o.dll."
+        name = self._chosen_hook_file()
+        how = f"as {name}" if name else "under a name the game loads"
+        return f"SmokeAPI will be added next to each game's .exe {how}."
+
     def _on_patch(self):
         rows = self._selected_rows("patch")
         if not rows or not messagebox.askyesno(
             "Confirm patch",
             f"Apply SmokeAPI to {len(rows)} game(s)?\n\n{self._name_list(rows)}\n\n"
-            "The original Steamworks DLL will be renamed to *_o.dll.",
+            f"{self._method_summary()}",
             parent=self,
         ):
             return
@@ -1321,8 +1372,11 @@ class App(RootCls):
         )
 
     def _patch_checked(self, rows: list[GameRow], method: str, walks: dict[GameRow, GameFiles]):
+        hook_file = self._chosen_hook_file()
         if method == METHOD_HOOK:
             rows = self._ask_missing_exes(rows)
+            if hook_file:
+                rows = self._ask_to_replace(rows, hook_file)
         if not rows:
             self.log("Nothing left to patch.")
             self._set_status("Nothing patched.")
@@ -1330,7 +1384,10 @@ class App(RootCls):
         deploy_config = self.deploy_config_var.get()
 
         def patch(row: GameRow):
-            patch_game(row.game, method=method, deploy_config=deploy_config, files=walks.get(row))
+            patch_game(
+                row.game, method=method, deploy_config=deploy_config,
+                hook_dll_name=hook_file, files=walks.get(row),
+            )
             self._log_async(f"Patched: {row.game.name} via {row.game.installed_as()}")
 
         self._run_bulk(rows, "Patch", patch)
@@ -1354,6 +1411,21 @@ class App(RootCls):
             kept.append(row)
         self._save()
         return kept
+
+    def _ask_to_replace(self, rows: list[GameRow], hook_file: str) -> list[GameRow]:
+        """The user picked this name themselves, so say so if a game already uses it."""
+        taken = [row for row in rows if hook_conflict(row.game, hook_file)]
+        if not taken or messagebox.askyesno(
+            f"Replace {hook_file}?",
+            f"These games already have their own {hook_file}:\n\n{self._name_list(taken)}\n\n"
+            "Yes: use that name anyway. The existing file is backed up and put back when you revert.\n"
+            "No: skip these games.",
+            parent=self,
+        ):
+            return rows
+        for row in taken:
+            self.log(f"Skipped (already has a {hook_file}): {row.game.name}")
+        return [row for row in rows if row not in taken]
 
     def _on_revert(self):
         rows = self._selected_rows("revert")
@@ -1406,6 +1478,33 @@ class App(RootCls):
     def _current_method(self) -> str:
         return METHOD_HOOK if self.method_var.get().lower() == "hook" else METHOD_PROXY
 
+    def _chosen_hook_file(self) -> str | None:
+        name = self.hook_file_var.get()
+        return None if name == HOOK_FILE_AUTO else name
+
+    def _open_settings(self, row: GameRow):
+        if self._is_busy():
+            return
+        game = row.game
+        choice = ask_game_settings(self, game, "Not checked")
+        if choice is None:
+            return
+        if choice:
+            game.exe_path, game.exe_confirmed = choice, True
+            self.log(f"{game.name}: .exe set to {choice}")
+            self._save()
+            row.refresh_status()
+            return
+
+        def done(_files):
+            self.log(f"{game.name}: detected .exe = {game.exe_path or 'none found'}")
+            self._save()
+            row.refresh_status()
+            self._set_status("Ready")
+
+        game.exe_confirmed = False
+        self._start_job(Job.SCAN, f"Looking through {game.name}…", lambda: locate_game_files(game), done)
+
     def _on_toggle_config(self):
         self.state_obj.deploy_config = self.deploy_config_var.get()
         self._save()
@@ -1413,10 +1512,19 @@ class App(RootCls):
     def _on_method_change(self, _choice: str = ""):
         self.state_obj.patch_method = self._current_method()
         self._save()
-        # The hint text now points to the *other* mode.
+        self._show_method_options()
+
+    def _on_hook_file_change(self, _choice: str = ""):
+        self.state_obj.hook_file = self._chosen_hook_file() or ""
+        self._save()
+
+    def _show_method_options(self):
+        """Show what belongs to the chosen method, and hint at what to try next."""
         if self._current_method() == METHOD_HOOK:
-            self.method_hint.configure(text="Didn't work? Try Proxy mode")
+            self.hook_file_box.grid(row=0, column=2, sticky="w")
+            self.method_hint.configure(text="Didn't work? Try another hook file, or Proxy mode")
         else:
+            self.hook_file_box.grid_forget()
             self.method_hint.configure(text="Didn't work? Try Hook mode")
 
     def _set_appearance(self, mode: str):
