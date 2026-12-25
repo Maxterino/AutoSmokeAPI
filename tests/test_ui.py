@@ -564,7 +564,8 @@ def test_all_text_is_readable(open_app, games, online_info, mode, index):
     core.backup_path_for(core.Path(batch[3].path)).write_bytes(valve("2"))
     core.Path(batch[3].path).write_bytes(make_pe(tag=b"other"))
     window = open_app(batch, appearance_mode=mode, patch_method="hook")
-    window.update_btn.pack()
+    window.app_update_line.pack()
+    window.smokeapi_update_line.pack()
     dialogs_open = [GameSettingsDialog(window, batch[0], "x"), OnlineWarningDialog(window, [("A", EAC), ("B", ONLINE)])]
 
     def pick(color):
@@ -630,16 +631,49 @@ def shown(widget):
 def test_app_update_notice(open_app, releases, monkeypatch, tag, visible):
     if tag:
         releases.tags[APP] = tag
-    opened = []
-    monkeypatch.setattr(app_module.webbrowser, "open", opened.append)
     window = open_app()
     releases.wait(window)
     assert set(releases.asked) == {APP, SMOKEAPI}
-    assert shown(window.app_update_link) is visible
+    assert shown(window.app_update_line) is visible
     if visible:
-        assert window.app_update_link.cget("text") == "Update available! v99.0.0"
-        window._open_app_release()
-        assert opened == ["https://github.com/Maxterino/AutoSmokeAPI/releases/latest"]
+        assert window.app_update_label.cget("text") == "Update available! v99.0.0"
+
+
+@pytest.fixture
+def updatable(open_app, monkeypatch):
+    """A built app that knows about a new version. .calls lists what the update did."""
+    window, calls = open_app(), []
+    monkeypatch.setattr(app_module, "IS_BUILT", True)
+    monkeypatch.setattr(app_module.self_update, "prepare", lambda *_: calls.append("prepare"))
+    monkeypatch.setattr(app_module.self_update, "start_helper", lambda *_: calls.append("helper"))
+    monkeypatch.setattr(app_module.webbrowser, "open", calls.append)
+    window._app_checked(app_module.ReleaseInfo("v99.0.0", "u", "h", "s"))
+    return SimpleNamespace(window=window, calls=calls)
+
+
+def test_update_button_installs_and_closes_the_app(updatable):
+    updatable.window.app_update_btn.invoke()
+    pump(updatable.window, lambda: not exists(updatable.window))
+    assert updatable.calls == ["prepare", "helper"]
+
+
+def test_failed_app_update_is_explained_and_the_app_stays_open(updatable, monkeypatch, dialogs):
+    def fail(*_):
+        raise app_module.self_update.UpdateError("no internet")
+
+    monkeypatch.setattr(app_module.self_update, "prepare", fail)
+    updatable.window.app_update_btn.invoke()
+    idle(updatable.window)
+    assert exists(updatable.window) and updatable.calls == []
+    assert "no internet" in dialogs.shown[-1][1]
+    assert str(updatable.window.app_update_btn.cget("state")) == "normal"
+
+
+def test_source_code_copy_opens_the_download_page(updatable, monkeypatch):
+    monkeypatch.setattr(app_module, "IS_BUILT", False)
+    updatable.window.app_update_btn.invoke()
+    assert updatable.calls == ["https://github.com/Maxterino/AutoSmokeAPI/releases/latest"]
+    assert exists(updatable.window)
 
 
 def test_both_updates_can_be_shown_and_told_apart(open_app, releases, monkeypatch):
@@ -647,8 +681,8 @@ def test_both_updates_can_be_shown_and_told_apart(open_app, releases, monkeypatc
     releases.tags.update({APP: "v99.0.0", SMOKEAPI: "v98.0.0"})
     window = open_app()
     releases.wait(window)
-    assert shown(window.app_update_link) and shown(window.update_btn)
-    assert window.update_btn.cget("text") == "Update SmokeAPI to v98.0.0"
+    assert shown(window.app_update_line) and shown(window.smokeapi_update_line)
+    assert window.smokeapi_update_label.cget("text") == "SmokeAPI update! v98.0.0"
     assert "latest" not in window.version_label.cget("text")
 
 
@@ -662,7 +696,7 @@ def test_version_line(open_app, releases, monkeypatch, installed, tag, text):
     window = open_app()
     releases.wait(window)
     assert window.version_label.cget("text") == f"AutoSmokeAPI {app_module.APP_VERSION}  ·  {text}"
-    assert not shown(window.update_btn)
+    assert not shown(window.smokeapi_update_line)
 
 
 def test_successful_smokeapi_update_hides_the_button(open_app, releases, monkeypatch, dialogs):
@@ -674,7 +708,7 @@ def test_successful_smokeapi_update_hides_the_button(open_app, releases, monkeyp
     releases.wait(window)
     window._on_update_smokeapi()
     idle(window)
-    assert not shown(window.update_btn)
+    assert not shown(window.smokeapi_update_line)
     assert "SmokeAPI 98.0.0 (latest)" in window.version_label.cget("text")
     assert "Revert then Patch" not in dialogs.shown[-1][1]
 
@@ -1085,3 +1119,19 @@ def test_game_without_an_image_says_so(open_app, games):
     reveal(window)
     canvas = window.game_list.canvas
     pump(window, lambda: "No image" in [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"])
+
+
+def test_update_buttons_are_round_and_push_nothing_down(open_app):
+    window = open_app()
+    reveal(window)
+    before = window.patch_btn.winfo_rooty()
+    window._smokeapi_version = "1.0"
+    window._app_checked(app_module.ReleaseInfo("v99.0.0", "u", "h", "s"))
+    window._smokeapi_checked(app_module.ReleaseInfo("v99.0.0", "u", "h", "s"))
+    window.update()
+    for button in (window.app_update_btn, window.update_btn):
+        assert button.winfo_width() == button.winfo_height()
+        button.configure(state="disabled")
+        window.update()
+        assert button.winfo_width() == button.winfo_height()
+    assert window.patch_btn.winfo_rooty() == before

@@ -13,6 +13,7 @@ ICON_FONT = "Segoe MDL2 Assets"  # part of Windows 10 and 11
 ICON_INFO = "\uE946"
 ICON_SEARCH = "\uE721"
 ICON_CLEAR = "\uE711"
+ICON_DOWNLOAD = "\uE896"
 
 
 class Popup:
@@ -178,6 +179,21 @@ def info_button(parent, text: str, wraplength: int = 340) -> tuple[ctk.CTkButton
     popup = text_popup(button, text, wraplength)
     attach_popup(button, popup)
     return button, popup
+
+
+class RoundButton(ctk.CTkButton):
+    """A circle with an icon."""
+
+    def __init__(self, parent, icon: str, size: int, **options):
+        super().__init__(
+            parent, text=icon, width=size, height=size, corner_radius=size // 2, border_width=0,
+            font=(ICON_FONT, size // 2), **options,
+        )
+
+    def _create_grid(self):
+        super()._create_grid()
+        # It keeps the text out of rounded corners, which would make this an oval.
+        self.grid_columnconfigure((0, 4), minsize=0)
 
 
 class Dropdown(ctk.CTkOptionMenu):

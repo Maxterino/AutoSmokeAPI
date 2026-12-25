@@ -18,6 +18,10 @@ COLOR_ACCENT_DARK = ("#00C24C", "#00C24C")
 COLOR_ACCENT_DARKER = ("#007A30", "#00E058")
 # Text on top of the bright green, which stays bright in dark mode too.
 COLOR_ON_ACCENT = ("#0F1B12", "#0F1B12")
+# Yellow is only for updates. As text on white it has to be darker to be readable.
+COLOR_WARNING = ("#FFC21A", "#FFC21A")
+COLOR_WARNING_DARK = ("#E5A800", "#E5A800")
+COLOR_WARNING_TEXT = ("#8F5F00", "#FFC93D")
 COLOR_DANGER = ("#C4262C", "#FF6B70")
 
 # Soft tints used for status badges (dark variants stay readable but distinct).
