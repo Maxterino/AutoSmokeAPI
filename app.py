@@ -14,11 +14,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-try:
-    from PIL import Image
-    PIL_AVAILABLE = True
-except ImportError:
-    PIL_AVAILABLE = False
+from PIL import Image
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -382,7 +378,7 @@ class GameRow(ctk.CTkFrame):
         remove_btn.pack(side="left")
 
     def _load_thumbnail_async(self):
-        if not PIL_AVAILABLE or not self.game.appid:
+        if not self.game.appid:
             return
 
         def on_ready(path: Path | None):
@@ -396,7 +392,7 @@ class GameRow(ctk.CTkFrame):
         images.fetch_async(self.game.appid, on_ready)
 
     def _apply_thumbnail(self, path: Path):
-        if not PIL_AVAILABLE or not path.exists() or not self.winfo_exists():
+        if not path.exists() or not self.winfo_exists():
             return
         try:
             img = Image.open(path).convert("RGB")
@@ -1209,13 +1205,8 @@ class App(RootCls):
             return
 
         added = 0
-        for entry in results:
-            if isinstance(entry, tuple):
-                path, appid, name = entry
-            else:
-                path, appid, name = entry, "", ""
-            g = Game(path=str(path), name=name, appid=appid or "")
-            ok = self._add_game(g)
+        for hit in results:
+            ok = self._add_game(hit.to_game())
             if ok:
                 added += 1
         self._set_status(f"Scan complete - {added} new game(s) added, {len(results)} total found.")

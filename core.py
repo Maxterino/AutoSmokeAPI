@@ -11,7 +11,7 @@ import sys
 from dataclasses import dataclass, asdict, field
 from enum import Enum, auto
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 from game_files import (
     HOOK_VALID_NAMES,
@@ -777,65 +777,61 @@ def detect_appid_for_dll(dll_path: Path) -> str | None:
     return info[0] if info else None
 
 
+@dataclass(frozen=True)
+class ScanHit:
+    """One Steamworks DLL found by a scan, plus what the walk learned about its game."""
+    dll: Path
+    appid: str  # "" if no appmanifest matches the game folder
+    name: str
+    exe_path: str = ""
+    hook_path: str = ""
+    anticheat: frozenset[str] = frozenset()
+
+    def to_game(self) -> Game:
+        return Game(path=str(self.dll), name=self.name, appid=self.appid,
+                    exe_path=self.exe_path, hook_path=self.hook_path)
+
+
 def scan_for_steam_apis(
     libraries: Iterable[Path],
-    on_progress=None,
-    cancel_check=None,
-) -> list[tuple[Path, str, str]]:
-    """Scan libraries for Steamworks DLLs. Returns (path, appid, game_name) tuples.
+    on_progress: Callable[[str], None] = lambda _msg: None,
+    cancel_check: Callable[[], bool] = lambda: False,
+) -> list[ScanHit]:
+    """Scan Steam libraries for games with Steamworks DLLs.
 
-    `appid` is "" when we can't match the game folder to an appmanifest.
-    `on_progress(msg)` is called periodically with status text.
-    `cancel_check()` returning truthy aborts the scan early.
+    `cancel_check()` returning True stops the scan and returns what was found
+    so far, without the game that was being read at that moment.
     """
-    results: list[tuple[Path, str, str]] = []
-    seen_paths: set[str] = set()
-
-    def emit(msg: str) -> None:
-        if on_progress is not None:
-            try:
-                on_progress(msg)
-            except Exception:  # noqa: BLE001 - UI callbacks must not break the scan
-                pass
-
+    hits: dict[str, ScanHit] = {}
     libraries = list(libraries)
-    for lib_idx, lib in enumerate(libraries, 1):
-        if cancel_check and cancel_check():
-            emit("Scan cancelled.")
-            return results
-        common = lib / "common"
-        if not common.exists():
-            continue
-
-        appid_map = build_appid_map(lib)
+    for number, lib in enumerate(libraries, 1):
         try:
-            game_dirs = [d for d in common.iterdir() if d.is_dir()]
+            game_dirs = sorted(d for d in (lib / "common").iterdir() if d.is_dir())
         except OSError:
             continue
-
-        emit(f"[{lib_idx}/{len(libraries)}] Scanning {lib.parent} - {len(game_dirs)} games…")
-
-        lib_hits = 0
+        appids = build_appid_map(lib)
+        on_progress(f"[{number}/{len(libraries)}] Scanning {lib.parent} - {len(game_dirs)} games…")
+        before = len(hits)
         for game_dir in game_dirs:
-            if cancel_check and cancel_check():
-                emit("Scan cancelled.")
-                return results
-            info = appid_map.get(game_dir.name.lower())
-            appid = info[0] if info else ""
-            name = (info[1] if info else "") or game_dir.name
+            files = walk_game(game_dir, cancel_check)
+            if cancel_check():
+                on_progress(f"Scan cancelled: {len(hits)} Steamworks DLL(s) found so far.")
+                return list(hits.values())
+            if not files.steam_dlls:
+                continue
+            appid, name = appids.get(game_dir.name.lower(), ("", ""))
+            exe = find_main_exe(files, game_dir)
+            for dll in files.steam_dlls:
+                hits.setdefault(str(dll).lower(), ScanHit(
+                    dll=dll, appid=appid, name=name or game_dir.name,
+                    exe_path=str(exe) if exe else "",
+                    hook_path=str(files.hook_dlls[0]) if files.hook_dlls else "",
+                    anticheat=frozenset(files.anticheat),
+                ))
+        on_progress(f"  └─ {lib.parent.name}: {len(hits) - before} DLL(s) found")
 
-            for dll in walk_game(game_dir, cancel_check).steam_dlls:
-                key = str(dll).lower()
-                if key in seen_paths:
-                    continue
-                seen_paths.add(key)
-                results.append((dll, appid, name))
-                lib_hits += 1
-
-        emit(f"  └─ {lib.parent.name}: {lib_hits} DLL(s) found")
-
-    emit(f"Scan complete: {len(results)} Steamworks DLL(s) across {len(libraries)} libraries.")
-    return results
+    on_progress(f"Scan complete: {len(hits)} Steamworks DLL(s) across {len(libraries)} libraries.")
+    return list(hits.values())
 
 
 def _v11_hook_path(raw: dict) -> str:
