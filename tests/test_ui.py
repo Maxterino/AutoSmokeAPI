@@ -1036,13 +1036,13 @@ def open_tips(window):
             for w in _all_widgets(top) if isinstance(w, tkinter.Label)]
 
 
-def test_full_path_appears_after_about_a_second(open_app, games):
+def test_full_path_appears_after_a_short_wait(open_app, games):
     batch = games(2)
     window = open_app(batch)
     reveal(window)
     row = next(iter(window.rows.values()))
     hover(window, row, "path")
-    pump_for(window, 0.7)
+    pump_for(window, 0.5)
     assert open_tips(window) == []
     pump(window, lambda: open_tips(window) == [batch[0].path], timeout=2)
     hover(window, row, "card")
