@@ -41,6 +41,7 @@ from core import (
     Game,
     PatchError,
     ScanHit,
+    detect_appid_for_dll,
     detect_game_name,
     find_all_steamapps,
     game_root_for,
@@ -187,6 +188,7 @@ class App(RootCls):
 
         self._add_games(self.state_obj.games, persist=False)
         self._look_up_online(self.state_obj.games)
+        self._find_missing_appids()
         if self._state_warning:
             self.log(self._state_warning)
             self._set_status("The saved game list was damaged - see Activity log.")
@@ -1009,6 +1011,31 @@ class App(RootCls):
     def _look_up_online(self, games):
         """Check for anti-cheat in the background, so Patch doesn't have to wait."""
         self._online.prefetch([game.appid for game in games if game.appid])
+
+    def _find_missing_appids(self):
+        """Games without an app ID have no image and can't be checked online.
+        It may be known by now, or was missed by an older version.
+        """
+        rows = [row for row in self.rows.values() if not row.game.appid]
+
+        def work():
+            found = []
+            for row in rows:
+                appid = detect_appid_for_dll(row.game.dll_path, row.game.exe_path)
+                if appid:
+                    found.append((row, appid))
+            if found:
+                self._post(lambda: done(found))
+
+        def done(found):
+            for row, appid in found:
+                row.game.appid = appid
+                row.load_thumbnail()
+            self._look_up_online([row.game for row, _ in found])
+            self._save()
+
+        if rows:
+            threading.Thread(target=work, daemon=True).start()
 
     def _steam_dlls_at(self, path: Path) -> tuple[list[Path], str | None]:
         """Returns (DLLs to add, reason if there are none)."""

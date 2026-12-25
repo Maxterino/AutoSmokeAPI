@@ -362,7 +362,7 @@ def locate_game_files(game: Game, files: GameFiles | None = None) -> GameFiles:
     hooks = find_hook_installs(game) or files.hook_dlls
     game.hook_path = str(hooks[0]) if hooks else ""
     game.anticheat = sorted(files.anticheat)
-    game.appid = game.appid or detect_appid_for_dll(game.dll_path) or ""
+    game.appid = game.appid or detect_appid_for_dll(game.dll_path, game.exe_path) or ""
     return files
 
 
@@ -783,16 +783,35 @@ def build_appid_map(steamapps: Path) -> dict[str, tuple[str, str]]:
     return out
 
 
-def detect_appid_for_dll(dll_path: Path) -> str | None:
-    """Walk up from a DLL path until we find a `common/<installdir>` folder,
-    then look up the installdir in the sibling steamapps appmanifest files.
+def detect_appid_for_dll(dll_path: Path, exe_path: str = "") -> str | None:
+    """Look up the game's folder in Steam's appmanifest files, or else read a
+    steam_appid.txt from the game's own folders.
     """
     location = _steam_location(dll_path)
-    if location is None:
-        return None
-    steamapps, installdir = location
-    info = build_appid_map(steamapps).get(installdir.lower())
-    return info[0] if info else None
+    if location:
+        steamapps, installdir = location
+        info = build_appid_map(steamapps).get(installdir.lower())
+        if info:
+            return info[0]
+    return _appid_from_file(dll_path, exe_path)
+
+
+def _appid_from_file(dll_path: Path, exe_path: str = "") -> str | None:
+    root = game_root_for(dll_path)
+    folders = [dll_path.parent / "steam_settings"]
+    for start in (dll_path, Path(exe_path)) if exe_path else (dll_path,):
+        if start.is_relative_to(root):
+            folders += [folder for folder in start.parents if folder.is_relative_to(root)]
+    for folder in folders:
+        try:
+            with open(folder / "steam_appid.txt", encoding="ascii") as file:
+                appid = file.read(32).strip()
+        except (OSError, ValueError):
+            continue
+        # 480 is Valve's example game, which developers use as a stand-in.
+        if appid.isdigit() and len(appid) <= 10 and appid != "480":
+            return appid
+    return None
 
 
 @dataclass(frozen=True)
@@ -841,6 +860,7 @@ def scan_for_steam_apis(
             appid, name = appids.get(game_dir.name.lower(), ("", ""))
             exe = find_main_exe(files, game_dir)
             for dll in files.steam_dlls:
+                appid = appid or _appid_from_file(dll, str(exe or "")) or ""
                 hits.setdefault(str(dll).lower(), ScanHit(
                     dll=dll, appid=appid, name=name or game_dir.name,
                     exe_path=str(exe) if exe else "",

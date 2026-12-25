@@ -6,6 +6,7 @@ import io
 import os
 import queue
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -24,12 +25,17 @@ _URLS = (
 )
 _TIMEOUT = 6.0
 _MAX_WORKERS = 6
+_ATTEMPTS = 3  # for connection problems, not for images that don't exist
+_RETRY_SECONDS = 4.0
 
 _lock = threading.Lock()
 # AppIDs without a usable image. Not tried again until the next start.
 _failed: set[str] = set()
 _jobs: queue.SimpleQueue = queue.SimpleQueue()
 _workers: list[threading.Thread] = []
+# Who to tell about each image being fetched. A game with several DLLs asks for
+# the same one several times, which must not become several downloads.
+_waiting: dict[str, list[Callable[[Path | None], None]]] = {}
 
 
 def cache_path_for(appid: str) -> Path:
@@ -69,10 +75,15 @@ def download_header(appid: str) -> Path | None:
         if appid in _failed:
             return None
 
+    offline = False
     for url in _URLS:
         try:
             data = _get(url.format(appid=appid), _TIMEOUT)
+        except urllib.error.HTTPError as e:
+            offline |= e.code != 404
+            continue
         except (OSError, http.client.HTTPException, ValueError):
+            offline = True
             continue
         if _is_image(data):
             saved = _save(appid, data)
@@ -80,8 +91,9 @@ def download_header(appid: str) -> Path | None:
                 return saved
             break
 
-    with _lock:
-        _failed.add(appid)
+    if not offline:
+        with _lock:
+            _failed.add(appid)
     return None
 
 
@@ -99,19 +111,34 @@ def _save(appid: str, data: bytes) -> Path | None:
 
 def _work() -> None:
     while True:
-        appid, on_ready = _jobs.get()
+        appid, attempt = _jobs.get()
         try:
-            on_ready(download_header(appid))
+            path = download_header(appid)
         except Exception:  # noqa: BLE001 - one bad image must not stop the worker
-            pass
+            path = None
+        with _lock:
+            retry = path is None and appid not in _failed and attempt < _ATTEMPTS
+            callbacks = [] if retry else _waiting.pop(appid, [])
+        if retry:
+            timer = threading.Timer(_RETRY_SECONDS, _jobs.put, ((appid, attempt + 1),))
+            timer.daemon = True
+            timer.start()
+        for on_ready in callbacks:
+            try:
+                on_ready(path)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def fetch_async(appid: str, on_ready: Callable[[Path | None], None]) -> None:
     """Get the image in the background, then call `on_ready(path or None)`
     from a worker thread.
     """
-    _jobs.put((appid, on_ready))
     with _lock:
+        callbacks = _waiting.setdefault(appid, [])
+        callbacks.append(on_ready)
+        if len(callbacks) == 1:
+            _jobs.put((appid, 1))
         if len(_workers) < _MAX_WORKERS:
             # Daemon threads: closing the app must not wait for downloads.
             worker = threading.Thread(target=_work, daemon=True, name=f"image-{len(_workers)}")

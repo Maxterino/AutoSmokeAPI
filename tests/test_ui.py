@@ -1062,3 +1062,26 @@ def test_header_shows_the_logo_and_the_row_says_mode(open_app):
     assert window.logo_label.cget("image") is not None
     texts = [w.cget("text") for w in _all_widgets(window) if isinstance(w, ctk.CTkLabel)]
     assert "Mode:" in texts and "Method:" not in texts
+
+
+# ----- Game images ----------------------------------------------------------------------------
+
+def test_missing_app_ids_are_looked_up_at_startup(open_app, games, online_info, tmp_path, monkeypatch):
+    picture = tmp_path / "x.jpg"
+    Image.new("RGB", (460, 215)).save(picture)
+    monkeypatch.setattr(images, "download_header", lambda appid: picture if appid == "77" else None)
+    batch = games(2)
+    core.Path(batch[0].path).with_name("steam_appid.txt").write_text("77")
+    window = open_app(batch)
+    first, second = window.rows.values()
+    pump(window, lambda: first.thumbnail and second.no_image)
+    assert (first.game.appid, second.game.appid) == ("77", "")
+    assert online_info.prefetched == ["77"]
+    assert core.load_state()[0].games[0].appid == "77"
+
+
+def test_game_without_an_image_says_so(open_app, games):
+    window = open_app(games(1))
+    reveal(window)
+    canvas = window.game_list.canvas
+    pump(window, lambda: "No image" in [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"])
