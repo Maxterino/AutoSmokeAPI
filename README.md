@@ -62,15 +62,17 @@ Click **⋯** on a game to see what was detected, or to pick the right `.exe` yo
 
 Type in the search box (Ctrl+F) to find a game by name. **Filter** shows only patched or unpatched games, or only 64-bit (x64) or 32-bit (x86) ones, and sorts the list by name or date added.
 
+A game with several steam_api files is one card. Click **Show ... steam_api files** on it to tick, patch or remove a single file. Rest the mouse on a path to see all of it.
+
 **Patch**, **Revert**, **Select all**, **Deselect all** and **Remove all** only affect the games that are shown.
 
 ### Patching
 
-Tick the games you want to patch, pick a **Method** if needed, and click the green **Patch** button.
+Tick the games you want to patch, pick a **Mode** if needed, and click the green **Patch** button.
 
-**Method: Proxy (default)** - SmokeAPI replaces `steam_api(64).dll` directly. Works for most games where the DLL sits next to the game executable.
+**Mode: Proxy (default)** - SmokeAPI replaces `steam_api(64).dll` directly. Works for most games where the DLL sits next to the game executable.
 
-**Method: Hook** - SmokeAPI is added next to the game's main `.exe`. Try this if proxy mode doesn't unlock DLCs - especially common for games where `steam_api.dll` lives in a deep subfolder (e.g. Unreal Engine games). AutoSmokeAPI finds the game's `.exe`; if it can't, it asks you to pick it.
+**Mode: Hook** - SmokeAPI is added next to the game's main `.exe`. Try this if proxy mode doesn't unlock DLCs - especially common for games where `steam_api.dll` lives in a deep subfolder (e.g. Unreal Engine games). AutoSmokeAPI finds the game's `.exe`; if it can't, it asks you to pick it.
 
 In Hook mode you can also choose the **Hook file**: the name SmokeAPI gets, which has to be one the game loads.
 - **Auto** picks `version.dll`, `winhttp.dll` or `winmm.dll` based on what the game loads, and skips names the game or another mod already uses.
@@ -117,7 +119,7 @@ This is a false positive - PyInstaller-built executables trip generic heuristics
 The game is probably running. Close it completely (including the launcher) and try again. If it still fails, your game is in `Program Files` - right-click AutoSmokeAPI.exe → **Run as administrator**.
 
 **A patched game crashes on launch**
-Some games don't work with one of the methods. Click **Revert**, then try the other **Method**, or another **Hook file** in Hook mode. If nothing works, see [SmokeAPI's docs](https://github.com/acidicoala/SmokeAPI#readme) for manual options such as Koaloader.
+Some games don't work in one of the modes. Click **Revert**, then try the other **Mode**, or another **Hook file** in Hook mode. If nothing works, see [SmokeAPI's docs](https://github.com/acidicoala/SmokeAPI#readme) for manual options such as Koaloader.
 
 **The auto-scan didn't find a game**
 Some games keep their `steam_api.dll` in unusual places. Find it manually with File Explorer (search the game folder for `steam_api*.dll`) and add it via **+ Select game** or drag-and-drop.

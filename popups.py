@@ -78,14 +78,14 @@ class Popup:
             self._after_id = self.owner.after(self._FRAME_MS, self._step)
 
 
-def text_popup(owner, text: str, wraplength: int = 280) -> Popup:
+def text_popup(owner, text: str | Callable[[], str], wraplength: int = 280) -> Popup:
     def build(window: tk.Toplevel):
         scale = ctk.ScalingTracker.get_widget_scaling(owner)
         window.configure(bg="#2A332C")
         inner = tk.Frame(window, bg="#1F2A22", padx=10, pady=8)
         inner.pack(padx=1, pady=1)
         tk.Label(
-            inner, text=text, bg="#1F2A22", fg="#FFFFFF", font=(FONT_FAMILY, 10),
+            inner, text=text if isinstance(text, str) else text(), bg="#1F2A22", fg="#FFFFFF", font=(FONT_FAMILY, 10),
             wraplength=round(wraplength * scale), justify="left",
         ).pack()
     return Popup(owner, build)
@@ -98,11 +98,14 @@ class Tooltip:
     schedule() and hide(), and `position()` says where on the screen it goes.
     """
 
-    def __init__(self, widget, text: str, delay_ms: int = 500, position: Callable[[], tuple[int, int]] | None = None):
+    def __init__(
+        self, widget, text: str | Callable[[], str], delay_ms: int = 500, wraplength: int = 280,
+        position: Callable[[], tuple[int, int]] | None = None,
+    ):
         self.widget = widget
         self.delay_ms = delay_ms
         self._position = position or self._below_widget
-        self._popup = text_popup(widget, text)
+        self._popup = text_popup(widget, text, wraplength)
         self._after_id: str | None = None
         if position is None:
             widget.bind("<Enter>", lambda _e: self.schedule(), add="+")

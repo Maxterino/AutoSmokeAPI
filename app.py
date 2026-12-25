@@ -14,9 +14,10 @@ from datetime import datetime
 from enum import Enum, auto
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import Callable, NamedTuple
+from typing import Callable, Iterable, NamedTuple
 
 import customtkinter as ctk
+from PIL import Image
 
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -69,7 +70,9 @@ from theme import (
     COLOR_TEXT_FAINT,
     COLOR_ACCENT,
     COLOR_ACCENT_DARK,
-    COLOR_ACCENT_DARKER,
+    COLOR_LIME,
+    COLOR_LIME_DARK,
+    COLOR_LIME_TEXT,
     COLOR_DANGER,
     COLOR_BADGE_HOVER_DANGER,
     FONT_FAMILY,
@@ -87,6 +90,8 @@ from version import APP_VERSION
 
 LOGO_DIR = APP_DIR / "logo"
 LOGO_ICO = LOGO_DIR / "smokeapilogotransparanticon.ico"
+LOGO_PNG = LOGO_DIR / "smokeapilogotransparant.png"
+LOGO_HEIGHT = 36  # as tall as the title next to it
 
 GUI_REPO_URL = f"https://github.com/{APP_REPO}"
 SMOKEAPI_REPO_URL = f"https://github.com/{SMOKEAPI_REPO}"
@@ -230,7 +235,7 @@ class App(RootCls):
 
     def _build_ui(self):
         self._build_header()
-        underline = ctk.CTkFrame(self, height=2, fg_color=COLOR_ACCENT)
+        underline = ctk.CTkFrame(self, height=2, fg_color=COLOR_LIME_DARK)
         underline.pack(side="top", fill="x", padx=24, pady=(8, 0))
         self._build_action_bar()
         self._build_options_row()
@@ -239,6 +244,16 @@ class App(RootCls):
         self._build_footer()
         self._build_log_panel()
         self._build_games_section()
+
+    @staticmethod
+    def _load_logo() -> ctk.CTkImage | None:
+        try:
+            with Image.open(LOGO_PNG) as source:
+                logo = source.convert("RGBA")
+        except OSError:
+            return None
+        logo = logo.crop(logo.getchannel("A").getbbox())
+        return ctk.CTkImage(logo, size=(round(LOGO_HEIGHT * logo.width / logo.height), LOGO_HEIGHT))
 
     def _build_header(self):
         header = ctk.CTkFrame(self, fg_color="transparent", height=84)
@@ -250,8 +265,8 @@ class App(RootCls):
         title_row.grid(row=0, column=0, sticky="ew")
         title_row.grid_columnconfigure(2, weight=1)
 
-        dot = ctk.CTkFrame(title_row, width=14, height=14, corner_radius=7, fg_color=COLOR_ACCENT)
-        dot.grid(row=0, column=0, padx=(0, 10), pady=(6, 0))
+        self.logo_label = ctk.CTkLabel(title_row, text="", image=self._load_logo())
+        self.logo_label.grid(row=0, column=0, padx=(0, 10))
 
         ctk.CTkLabel(
             title_row,
@@ -279,7 +294,7 @@ class App(RootCls):
             text="",
             height=18,
             font=(FONT_FAMILY, 11, "bold", "underline"),
-            text_color=COLOR_ACCENT_DARKER,
+            text_color=COLOR_LIME_TEXT,
             cursor="hand2",
         )
         self.app_update_link.bind("<Button-1>", self._open_app_release)
@@ -293,8 +308,8 @@ class App(RootCls):
             corner_radius=11,
             font=(FONT_FAMILY, 10, "bold"),
             text_color=COLOR_ON_ACCENT,
-            fg_color=COLOR_ACCENT,
-            hover_color=COLOR_ACCENT_DARK,
+            fg_color=COLOR_LIME,
+            hover_color=COLOR_LIME_DARK,
             border_width=0,
         )
         self._smokeapi_release: ReleaseInfo | None = None
@@ -409,7 +424,7 @@ class App(RootCls):
         row2.grid_columnconfigure(3, weight=1)
 
         ctk.CTkLabel(
-            row2, text="Method:",
+            row2, text="Mode:",
             font=(FONT_FAMILY, 11, "bold"),
             text_color=COLOR_TEXT_DIM,
         ).grid(row=0, column=0, padx=(0, 6))
@@ -460,7 +475,7 @@ class App(RootCls):
         self.hook_file_menu.pack(side="left")
 
         hint_box = ctk.CTkFrame(row2, fg_color="transparent")
-        hint_box.grid(row=1, column=0, columnspan=5, sticky="w", pady=(4, 0))
+        hint_box.grid(row=1, column=0, columnspan=5, sticky="w")
         self.method_hint = ctk.CTkLabel(
             hint_box,
             text="",
@@ -478,10 +493,11 @@ class App(RootCls):
             "steam_api.dll is in a deep subfolder.\n\n"
             "Hook file (Hook only): the name SmokeAPI gets. Auto picks one the game loads and "
             "that isn't taken. If DLCs stay locked, try another name.\n\n"
-            "You can switch methods anytime. Patching again installs the new one and removes "
+            "You can switch modes anytime. Patching again installs the new one and removes "
             "the old one.",
         )
-        self.method_info_btn.pack(side="left", padx=(4, 0))
+        # Text sits below the middle of its line, so the icons have to as well.
+        self.method_info_btn.pack(side="left", padx=(4, 0), pady=(5, 0))
 
         cfg_holder = ctk.CTkFrame(row2, fg_color="transparent")
         cfg_holder.grid(row=0, column=4, sticky="e")
@@ -495,7 +511,7 @@ class App(RootCls):
             corner_radius=4, border_width=2,
             font=(FONT_FAMILY, 11),
             text_color=COLOR_TEXT_DIM,
-            fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_DARK,
+            fg_color=COLOR_LIME, hover_color=COLOR_LIME_DARK,
             border_color=COLOR_BORDER, checkmark_color=COLOR_ON_ACCENT,
         )
         self.config_cb.pack(side="left")
@@ -511,7 +527,7 @@ class App(RootCls):
             "Most users do NOT need this file. Only enable if you have a specific reason "
             "(e.g. troubleshooting, or a game with a hardcoded DLC list).",
         )
-        self.config_info_btn.pack(side="left", padx=(4, 0))
+        self.config_info_btn.pack(side="left", padx=(4, 0), pady=(4, 0))
 
         self._show_method_options()
 
@@ -557,9 +573,9 @@ class App(RootCls):
                    if DND_AVAILABLE else "")
             ),
             on_toggle=self._update_count,
-            on_open_folder=lambda row: self._open_folder(row.game),
+            on_open_folder=self._open_folder,
             on_settings=self._open_settings,
-            on_remove=lambda row: self._remove_game(self._row_key(row.game.path)),
+            on_remove=self._remove_rows,
             on_clear_filters=self._clear_filters,
         )
         self.game_list.grid(row=1, column=0, sticky="nsew")
@@ -587,7 +603,7 @@ class App(RootCls):
         for event in ("<KeyRelease>", "<<Paste>>", "<<Cut>>"):
             self.search_entry.bind(event, lambda _e: self.after_idle(self._on_search))
         self.search_entry.bind("<Escape>", lambda _e: self._clear_search())
-        self.search_entry.bind("<FocusIn>", lambda _e: box.configure(border_color=COLOR_ACCENT_DARKER))
+        self.search_entry.bind("<FocusIn>", lambda _e: box.configure(border_color=COLOR_LIME_TEXT))
         self.search_entry.bind("<FocusOut>", lambda _e: box.configure(border_color=COLOR_BORDER))
         self.bind("<Control-f>", lambda _e: self.search_entry.focus())
         return box
@@ -617,8 +633,8 @@ class App(RootCls):
                     group, text=text, value=value, variable=variable,
                     command=lambda field=field, variable=variable: self._set_filter(**{field: variable.get()}),
                     radiobutton_width=16, radiobutton_height=16, border_width_unchecked=2, border_width_checked=5,
-                    font=(FONT_FAMILY, 12), text_color=COLOR_TEXT, fg_color=COLOR_ACCENT_DARK,
-                    hover_color=COLOR_ACCENT_DARK, border_color=COLOR_TEXT_FAINT,
+                    font=(FONT_FAMILY, 12), text_color=COLOR_TEXT, fg_color=COLOR_LIME_DARK,
+                    hover_color=COLOR_LIME_DARK, border_color=COLOR_TEXT_FAINT,
                 ).pack(anchor="w", pady=(6, 0))
 
     def _build_log_panel(self):
@@ -665,8 +681,8 @@ class App(RootCls):
             font=("Consolas", 10),
             wrap="word",
             border_width=0,
-            scrollbar_button_color=COLOR_ACCENT_DARK,
-            scrollbar_button_hover_color=COLOR_ACCENT_DARKER,
+            scrollbar_button_color=COLOR_LIME_DARK,
+            scrollbar_button_hover_color=COLOR_LIME_TEXT,
         )
         self.log_text.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
         self.log_text.configure(state="disabled")
@@ -723,7 +739,7 @@ class App(RootCls):
             links_box,
             text="GUI by Maxterino",
             font=(FONT_FAMILY, 11, "underline"),
-            text_color=COLOR_ACCENT_DARKER,
+            text_color=COLOR_LIME_TEXT,
             cursor="hand2",
         )
         gui_link.pack(side="left", padx=(0, 12))
@@ -733,7 +749,7 @@ class App(RootCls):
             links_box,
             text="SmokeAPI by acidicoala",
             font=(FONT_FAMILY, 11, "underline"),
-            text_color=COLOR_ACCENT_DARKER,
+            text_color=COLOR_LIME_TEXT,
             cursor="hand2",
         )
         smoke_link.pack(side="left")
@@ -819,32 +835,39 @@ class App(RootCls):
     def _row_key(path: str) -> str:
         return os.path.normcase(os.path.abspath(path))
 
+    @staticmethod
+    def _by_game(rows: Iterable[GameRow]) -> dict[Path, list[GameRow]]:
+        """The rows of each game: one game can have several steam_api DLLs."""
+        games: dict[Path, list[GameRow]] = {}
+        for row in rows:
+            games.setdefault(row.root, []).append(row)
+        return games
+
     def _add_games(self, games: list[Game], *, persist: bool = True) -> int:
-        """Add games that aren't in the list yet. Returns how many were new."""
-        added = 0
+        """Add DLLs that aren't in the list yet. Returns for how many games."""
+        added: list[GameRow] = []
         for game in games:
             key = self._row_key(game.path)
             if key in self.rows:
                 continue
             if not game.name:
                 game.name = detect_game_name(game.dll_path)
-            self.rows[key] = GameRow(self.game_list, game)
+            self.rows[key] = row = GameRow(self.game_list, game)
+            added.append(row)
             if persist:
                 self.state_obj.games.append(game)
-            added += 1
         if added and persist:
             self._save()
         self._show_games()
-        return added
+        return len(self._by_game(added))
 
-    def _remove_game(self, key: str):
+    def _remove_rows(self, rows: list[GameRow]):
         if self._is_busy():
             return
-        row = self.rows.pop(key, None)
-        if row is None:
-            return
-        self._forget([row])
-        self.log(f"Removed: {row.game.path}")
+        self.rows = {key: row for key, row in self.rows.items() if row not in rows}
+        self._forget(rows)
+        for row in rows:
+            self.log(f"Removed: {row.game.path}")
 
     def _forget(self, rows: list[GameRow]):
         """Save the list without these rows, which are already out of self.rows."""
@@ -858,23 +881,22 @@ class App(RootCls):
 
     def _show_games(self):
         """Apply the search, filters and sorting to the list."""
-        self.game_list.show(self._filter.apply(self.rows.values()), any_games=bool(self.rows))
+        self.game_list.show(self._filter.apply(self.rows.values()), self.rows.values())
         self._update_count()
 
     def _update_count(self):
-        shown = self.game_list.visible
-        selected = sum(1 for r in shown if r.selected.get())
-        total = f"{len(self.rows)} added"
-        if len(shown) != len(self.rows):
-            total = f"{len(shown)} of {len(self.rows)} shown"
-        self.count_label.configure(text=f"{selected} selected · {total}")
+        """Counts games, not DLLs. One with only some files ticked counts too."""
+        shown, total = self.game_list.groups, len(self._by_game(self.rows.values()))
+        selected = sum(1 for group in shown if group.ticked is not False)
+        text = f"{total} added" if len(shown) == total else f"{len(shown)} of {total} shown"
+        self.count_label.configure(text=f"{selected} selected · {text}")
 
     def _set_filter(self, **changes):
         self._filter = dataclasses.replace(self._filter, **changes)
         active = self._filter.active
         self.filter_btn.configure(
             text=f"Filter ({active})" if active else "Filter",
-            border_color=COLOR_ACCENT_DARKER if active else COLOR_BORDER,
+            border_color=COLOR_LIME_TEXT if active else COLOR_BORDER,
         )
         if self._filter.sort != self.state_obj.sort_by:
             self.state_obj.sort_by = self._filter.sort
@@ -908,9 +930,10 @@ class App(RootCls):
         rows = list(self.game_list.visible)
         if self._is_busy() or not rows:
             return
-        n = len(rows)
-        which = f"all {n}" if n == len(self.rows) else f"the {n}"
-        shown = "" if n == len(self.rows) else " shown now"
+        n = len(self._by_game(rows))
+        everything = len(rows) == len(self.rows)
+        which = f"all {n}" if everything else f"the {n}"
+        shown = "" if everything else " shown now"
         if not messagebox.askyesno(
             "Remove games?",
             f"Remove {which} game(s){shown} from the list?\n\n"
@@ -929,8 +952,8 @@ class App(RootCls):
         self._show_games()
         self.log("Status refreshed for all games.")
 
-    def _open_folder(self, game: Game):
-        folder = game.folder
+    def _open_folder(self, rows: list[GameRow]):
+        folder = rows[0].game.folder if len(rows) == 1 else rows[0].root
         if folder.exists():
             os.startfile(str(folder))  # type: ignore[attr-defined]
         else:
@@ -1039,9 +1062,10 @@ class App(RootCls):
         added = self._add_games(games)
         self._save()
         self._look_up_online(hits)
+        found = len({game_root_for(hit.dll) for hit in hits})
         outcome = "Scan cancelled" if self._cancel.is_set() else "Scan complete"
-        self._set_status(f"{outcome} - {added} new game(s) added, {len(hits)} total found.")
-        self.log(f"Auto-scan: {added} added, {len(hits)} discovered.")
+        self._set_status(f"{outcome} - {added} new game(s) added, {found} total found.")
+        self.log(f"Auto-scan: {added} game(s) added, {found} found with {len(hits)} steam_api file(s).")
 
     # ----- Patch and revert --------------------------------------------------------
 
@@ -1053,10 +1077,12 @@ class App(RootCls):
             messagebox.showinfo("Nothing selected", f"Tick at least one game to {action}.", parent=self)
         return rows
 
-    @staticmethod
-    def _name_list(rows: list[GameRow]) -> str:
-        names = "\n".join(f"  • {r.game.name}" for r in rows[:6])
-        return names + (f"\n  …and {len(rows) - 6} more" if len(rows) > 6 else "")
+    def _name_list(self, rows: list[GameRow]) -> str:
+        games = list(self._by_game(rows).values())
+        names = "\n".join(
+            f"  • {files[0].game.name}" + (f" ({len(files)} files)" if len(files) > 1 else "") for files in games[:6]
+        )
+        return names + (f"\n  …and {len(games) - 6} more" if len(games) > 6 else "")
 
     def _method_summary(self) -> str:
         if self._current_method() == METHOD_PROXY:
@@ -1069,7 +1095,7 @@ class App(RootCls):
         rows = self._selected_rows("patch")
         if not rows or not messagebox.askyesno(
             "Confirm patch",
-            f"Apply SmokeAPI to {len(rows)} game(s)?\n\n{self._name_list(rows)}\n\n"
+            f"Apply SmokeAPI to {len(self._by_game(rows))} game(s)?\n\n{self._name_list(rows)}\n\n"
             f"{self._method_summary()}",
             parent=self,
         ):
@@ -1126,29 +1152,32 @@ class App(RootCls):
 
     def _warn_about_online(self, rows: list[GameRow], infos: dict[GameRow, OnlineInfo]) -> list[GameRow]:
         """Returns the rows the user still wants to patch."""
-        flagged = [row for row in rows if infos[row].reason() or not infos[row].checked]
+        flagged = self._by_game(row for row in rows if infos[row].reason() or not infos[row].checked)
         if not flagged:
             return rows
-        answer = ask_online_warning(self, [(row.game.name, infos[row]) for row in flagged])
+        answer = ask_online_warning(self, [(files[0].game.name, infos[files[0]]) for files in flagged.values()])
         if answer == "patch":
             return rows
         if answer == "skip":
             self.log(f"Skipped {len(flagged)} game(s) because of the online warning.")
-            return [row for row in rows if row not in flagged]
+            return [row for row in rows if row.root not in flagged]
         return []
 
     def _ask_missing_exes(self, rows: list[GameRow]) -> list[GameRow]:
         """Ask for each .exe we could not find. Returns the rows to continue with."""
         kept: list[GameRow] = []
+        answers: dict[Path, str] = {}  # one question per game, not per DLL
         for row in rows:
             game = row.game
             if not Path(game.exe_path or "?").is_file():
-                picked = filedialog.askopenfilename(
-                    title=f"Pick the main .exe for: {game.name}",
-                    initialdir=str(game_root_for(game.dll_path)),
-                    filetypes=[("Executable", "*.exe"), ("All files", "*.*")],
-                    parent=self,
-                )
+                if row.root not in answers:
+                    answers[row.root] = filedialog.askopenfilename(
+                        title=f"Pick the main .exe for: {game.name}",
+                        initialdir=str(row.root),
+                        filetypes=[("Executable", "*.exe"), ("All files", "*.*")],
+                        parent=self,
+                    )
+                picked = answers[row.root]
                 if not picked:
                     self.log(f"Skipped (no .exe selected): {game.name}")
                     continue
@@ -1176,7 +1205,7 @@ class App(RootCls):
         rows = self._selected_rows("revert")
         if not rows or not messagebox.askyesno(
             "Confirm revert",
-            f"Revert SmokeAPI on {len(rows)} game(s)?\n\n{self._name_list(rows)}\n\n"
+            f"Revert SmokeAPI on {len(self._by_game(rows))} game(s)?\n\n{self._name_list(rows)}\n\n"
             "The game's original files will be restored.",
             parent=self,
         ):
@@ -1190,35 +1219,35 @@ class App(RootCls):
 
     def _run_bulk(self, rows: list[GameRow], verb: str, action: Callable[[GameRow], None]):
         def work():
-            ok = failed = 0
+            done_for, failed_for = set(), set()
             for row in rows:
                 if self._cancel.is_set():
                     break
                 try:
                     action(row)
-                    ok += 1
+                    done_for.add(row.root)
                 except PatchError as e:
-                    failed += 1
+                    failed_for.add(row.root)
                     self._log_async(f"ERROR ({row.game.name}): {e}")
                 except Exception as e:  # noqa: BLE001 - keep going with the other games
-                    failed += 1
+                    failed_for.add(row.root)
                     self._log_async(f"UNEXPECTED ({row.game.name}): {type(e).__name__}: {e}")
                 # Save after every game, so a crash can't lose track of a patch.
                 self._post(self._save)
                 self._post(row.refresh_status)
-            return ok, failed
+            return len(done_for - failed_for), len(failed_for)
 
         def done(result):
             ok, failed = result
             # Two rows can belong to one game, so one patch can change both.
-            roots = {game_root_for(row.game.dll_path) for row in rows}
+            roots = {row.root for row in rows}
             for row in self.rows.values():
-                if row not in rows and game_root_for(row.game.dll_path) in roots:
+                if row not in rows and row.root in roots:
                     row.refresh_status()
             past = {"Patch": "Patched", "Revert": "Reverted"}[verb]
             self._set_status(f"{past} {ok} game(s)" + (f" - {failed} failed (see log)" if failed else ""))
 
-        self._start_job(Job.PATCH, f"{verb}ing {len(rows)} game(s)…", work, done)
+        self._start_job(Job.PATCH, f"{verb}ing {len(self._by_game(rows))} game(s)…", work, done)
 
     def _current_method(self) -> str:
         return METHOD_HOOK if self.method_var.get().lower() == "hook" else METHOD_PROXY
@@ -1227,10 +1256,12 @@ class App(RootCls):
         name = self.hook_file_var.get()
         return None if name == HOOK_FILE_AUTO else name
 
-    def _open_settings(self, row: GameRow):
+    def _open_settings(self, rows: list[GameRow]):
+        """The .exe belongs to the game, so a choice counts for all its DLLs."""
         if self._is_busy():
             return
-        game = row.game
+        files = [row for row in self.rows.values() if row.root == rows[0].root]
+        game = next((row.game for row in files if row.game.installed_as()), rows[0].game)
         info = self._online.cached(game.appid, game.anticheat)
         if info.reason():
             online_text = f"Uses {info.reason()}"
@@ -1239,21 +1270,31 @@ class App(RootCls):
         choice = ask_game_settings(self, game, online_text)
         if choice is None:
             return
-        if choice:
-            game.exe_path, game.exe_confirmed = choice, True
-            self.log(f"{game.name}: .exe set to {choice}")
+
+        def finish(message: str):
+            self.log(f"{game.name}: {message}")
             self._save()
-            row.refresh_status()
+            for row in files:
+                row.refresh_status()
+
+        if choice:
+            for row in files:
+                row.game.exe_path, row.game.exe_confirmed = choice, True
+            finish(f".exe set to {choice}")
             return
 
-        def done(_files):
-            self.log(f"{game.name}: detected .exe = {game.exe_path or 'none found'}")
-            self._save()
-            row.refresh_status()
+        def work():
+            found = None
+            for row in files:
+                found = locate_game_files(row.game, found)
+
+        def done(_result):
+            finish(f"detected .exe = {game.exe_path or 'none found'}")
             self._set_status("Ready")
 
-        game.exe_confirmed = False
-        self._start_job(Job.SCAN, f"Looking through {game.name}…", lambda: locate_game_files(game), done)
+        for row in files:
+            row.game.exe_confirmed = False
+        self._start_job(Job.SCAN, f"Looking through {game.name}…", work, done)
 
     def _on_toggle_config(self):
         self.state_obj.deploy_config = self.deploy_config_var.get()
@@ -1287,7 +1328,7 @@ class App(RootCls):
 
     def _refresh_theme_toggle(self):
         """Highlight the active theme button with a lime-green outline."""
-        active_lime = COLOR_ACCENT
+        active_lime = COLOR_LIME_DARK
         empty = ("#E1E6E1", "#2A332C")  # subtle outline for the inactive button
         if self.state_obj.appearance_mode == "dark":
             self.sun_btn.configure(border_width=1, border_color=empty)

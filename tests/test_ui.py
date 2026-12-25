@@ -71,12 +71,14 @@ def open_app(tmp_path, monkeypatch, dialogs, online_info):
     monkeypatch.setattr(App, "_raise_window", lambda self: None)
     windows = []
 
-    def build(games=(), **settings):
+    def build(games=(), ticked=True, **settings):
         if games or settings:
             core.save_state(core.AppState(games=list(games), **settings))
         window = App()
         window.withdraw()
         windows.append(window)
+        if ticked:  # nothing is at startup, but most tests want to patch right away
+            window._set_all_selected(True)
         return window
 
     yield build
@@ -166,7 +168,7 @@ def test_every_control_is_disabled_while_patching(open_app, games, paused_patch)
     assert {"disabled"} == {str(w.cget("state")) for w in controls}
     assert window.scan_btn in controls and window.update_btn in controls and window.remove_all_btn in controls
 
-    window._remove_game(next(iter(window.rows)))
+    window._remove_rows(list(window.rows.values()))
     window._on_remove_all()
     window._on_patch()
     row = next(iter(window.rows.values()))
@@ -371,7 +373,7 @@ def test_chosen_exe_survives_a_restart(open_app, games, monkeypatch):
     window = open_app(batch)
     other = str(core.Path(batch[0].path).parent / "tools" / "other.exe")
     monkeypatch.setattr(app_module, "ask_game_settings", lambda *_: other)
-    window._open_settings(next(iter(window.rows.values())))
+    window._open_settings(list(window.rows.values()))
     idle(window)
     window._on_close()
     game = core.load_state()[0].games[0]
@@ -384,7 +386,7 @@ def test_going_back_to_the_automatic_exe(open_app, games, monkeypatch):
     window = open_app(batch)
     monkeypatch.setattr(app_module, "ask_game_settings", lambda *_: "")
     row = next(iter(window.rows.values()))
-    window._open_settings(row)
+    window._open_settings([row])
     idle(window)
     assert (core.Path(row.game.exe_path).name, row.game.exe_confirmed) == ("Game.exe", False)
 
@@ -488,7 +490,7 @@ def test_settings_show_the_online_details(open_app, games, online_info, monkeypa
     seen = []
     monkeypatch.setattr(app_module, "ask_game_settings", lambda _p, _g, text: seen.append(text))
     window = open_app(batch)
-    window._open_settings(next(iter(window.rows.values())))
+    window._open_settings(list(window.rows.values()))
     assert seen == ["Uses anti-cheat (Easy Anti-Cheat)"]
 
 
@@ -885,3 +887,178 @@ def test_a_new_search_starts_at_the_top(open_app, games):
     window.game_list.scroll_to(2000)
     search(window, "G")  # matches everything
     assert window.game_list.canvas.canvasy(0) == 0
+
+
+# ----- Games with several steam_api DLLs -------------------------------------------------
+
+@pytest.fixture
+def grouped(make_game):
+    """"Multi" with three DLLs and "Single" with one, as the scan would find them."""
+    files = {"Game.exe": EXE, "steam_api64.dll": valve("1"), "tools/steam_api64.dll": valve("2"),
+             "old/steam_api.dll": valve("3", "x86")}
+    multi, single = make_game(files, name="Multi"), make_game({"Game.exe": EXE, "steam_api64.dll": valve("1")}, name="Single")
+    paths = [multi / "steam_api64.dll", multi / "tools" / "steam_api64.dll", single / "steam_api64.dll",
+             multi / "old" / "steam_api.dll"]
+    return [core.Game(path=str(p), name=core.detect_game_name(p), exe_path=str(core.game_root_for(p) / "Game.exe")) for p in paths]
+
+
+def group_of(window, name="Multi"):
+    return next(g for g in window.game_list.groups if g.name == name)
+
+
+def test_nothing_is_ticked_at_startup(open_app, games, dialogs):
+    window = open_app(games(3), ticked=False)
+    assert window.count_label.cget("text") == "0 selected · 3 added"
+    window._on_patch()
+    assert dialogs.shown[-1][0] == "Nothing selected"
+
+
+def test_dlls_of_one_game_share_a_card(open_app, grouped):
+    window = open_app(grouped, ticked=False)
+    assert [(g.name, len(g.rows)) for g in window.game_list.groups] == [("Multi", 3), ("Single", 1)]
+    assert window.count_label.cget("text") == "0 selected · 2 added"
+
+
+def test_ticking_a_game_ticks_all_its_files(open_app, grouped):
+    window = open_app(grouped, ticked=False)
+    reveal(window)
+    multi = group_of(window)
+    click(window, multi, "card")
+    assert [r.selected.get() for r in window.rows.values()] == [True, True, False, True]
+    assert window.count_label.cget("text") == "1 selected · 2 added"
+    click(window, multi, "expand")
+    click(window, multi.rows[1], "card")
+    assert [r.selected.get() for r in multi.rows] == [True, False, True]
+    assert multi.ticked is None  # some
+    click(window, multi, "card")
+    assert multi.ticked is True
+    click(window, multi, "card")
+    assert multi.ticked is False
+
+
+def test_one_file_of_a_game_can_be_patched(open_app, grouped, dialogs):
+    window = open_app(grouped, ticked=False)
+    reveal(window)
+    multi = group_of(window)
+    click(window, multi, "expand")
+    click(window, multi.rows[1], "card")
+    window._on_patch()
+    idle(window)
+    assert [g.status() == core.STATUS_PATCHED for g in grouped] == [False, True, False, False]
+    assert multi.badge[0] == "1/3 PATCHED"
+    assert "Patched 1 game" in window.status_label.cget("text")
+
+
+def test_a_game_is_named_and_counted_once(open_app, grouped, dialogs):
+    window = open_app(grouped)
+    window._on_patch()
+    idle(window)
+    message = dialogs.shown[-1][1]
+    assert "2 game(s)" in message and message.count("Multi") == 1 and "3 files" in message
+    assert "Patched 2 game" in window.status_label.cget("text")
+    assert group_of(window).badge[0] == "PATCHED"
+
+
+def test_online_warning_names_a_game_once(open_app, grouped, online_info, monkeypatch):
+    asked = []
+    for game in grouped[:2] + grouped[3:]:
+        game.appid = "1"
+    online_info.infos = {"1": EAC}
+    monkeypatch.setattr(app_module, "ask_online_warning", lambda _p, flagged: asked.append(flagged) or "skip")
+    window = open_app(grouped)
+    window._on_patch()
+    idle(window)
+    assert asked == [[("Multi", EAC)]]
+    assert [g.status() == core.STATUS_PATCHED for g in grouped] == [False, False, True, False]
+
+
+def test_missing_exe_is_asked_once_per_game(open_app, grouped, monkeypatch, tmp_path):
+    for game in grouped:
+        core.Path(game.exe_path).unlink(missing_ok=True)
+    picked = tmp_path / "steamapps" / "common" / "Multi" / "Run.dat"
+    picked.write_bytes(EXE)
+    asked = []
+    monkeypatch.setattr(app_module.filedialog, "askopenfilename", lambda **o: asked.append(o["title"]) or
+                        (str(picked) if "Multi" in o["title"] else ""))
+    window = open_app(grouped, patch_method="hook")
+    window._on_patch()
+    idle(window)
+    assert len(asked) == 2
+    assert {r.game.exe_path for r in window.rows.values() if r.game.name == "Multi"} == {str(picked)}
+
+
+def test_filter_shows_only_the_matching_files_of_a_game(open_app, grouped):
+    window = open_app(grouped)
+    window._set_filter(arch=core.ARCH_32)
+    [multi] = window.game_list.groups
+    assert (len(multi.rows), multi.total) == (1, 3)
+    assert "1 of 3" in multi.files_text
+    window._on_patch()
+    idle(window)
+    assert [g.status() == core.STATUS_PATCHED for g in grouped] == [False, False, False, True]
+
+
+def test_removing_a_game_removes_all_its_files(open_app, grouped):
+    window = open_app(grouped)
+    reveal(window)
+    click(window, group_of(window), "remove")
+    assert shown_names(window) == ["Single"]
+    assert [g.name for g in core.load_state()[0].games] == ["Single"]
+
+
+def test_chosen_exe_applies_to_every_file_of_the_game(open_app, grouped, monkeypatch):
+    window = open_app(grouped)
+    monkeypatch.setattr(app_module, "ask_game_settings", lambda *_: "C:/x/Other.exe")
+    window._open_settings(group_of(window).rows)
+    assert [r.game.exe_path == "C:/x/Other.exe" for r in window.rows.values()] == [True, True, False, True]
+
+
+def test_open_folder_of_a_game(open_app, grouped, monkeypatch):
+    opened = []
+    monkeypatch.setattr(app_module.os, "startfile", opened.append, raising=False)
+    window = open_app(grouped)
+    window._open_folder(group_of(window).rows)
+    window._open_folder(group_of(window).rows[1:2])
+    root = core.game_root_for(core.Path(grouped[0].path))
+    assert opened == [str(root), str(root / "tools")]
+
+
+# ----- Full path on hover, logo, wording ------------------------------------------------------
+
+def hover(window, row, zone):
+    left, top, right, bottom = window.game_list.zone(row, zone)
+    window.game_list.canvas.event_generate(
+        "<Motion>", x=left + 5, y=(top + bottom) // 2 - int(window.game_list.canvas.canvasy(0)))
+
+
+def open_tips(window):
+    return [w.cget("text") for top in _all_widgets(window) if isinstance(top, tkinter.Toplevel)
+            for w in _all_widgets(top) if isinstance(w, tkinter.Label)]
+
+
+def test_full_path_appears_after_about_a_second(open_app, games):
+    batch = games(2)
+    window = open_app(batch)
+    reveal(window)
+    row = next(iter(window.rows.values()))
+    hover(window, row, "path")
+    pump_for(window, 0.7)
+    assert open_tips(window) == []
+    pump(window, lambda: open_tips(window) == [batch[0].path], timeout=2)
+    hover(window, row, "card")
+    pump(window, lambda: open_tips(window) == [], timeout=2)
+
+
+def test_clicking_the_path_still_ticks_the_game(open_app, games):
+    window = open_app(games(1), ticked=False)
+    reveal(window)
+    row = next(iter(window.rows.values()))
+    click(window, row, "path")
+    assert row.selected.get() is True
+
+
+def test_header_shows_the_logo_and_the_row_says_mode(open_app):
+    window = open_app()
+    assert window.logo_label.cget("image") is not None
+    texts = [w.cget("text") for w in _all_widgets(window) if isinstance(w, ctk.CTkLabel)]
+    assert "Mode:" in texts and "Method:" not in texts
