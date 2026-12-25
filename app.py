@@ -4,17 +4,19 @@ Theme: white background with lime green (#00ff64) accents.
 """
 from __future__ import annotations
 
+import ctypes
 import os
 import queue
 import sys
 import threading
 import tkinter as tk
 import webbrowser
+from ctypes import wintypes
 from datetime import datetime
 from enum import Enum, auto
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import Callable
+from typing import Callable, NamedTuple
 
 import customtkinter as ctk
 
@@ -65,6 +67,7 @@ from theme import (
     COLOR_CARD,
     COLOR_CARD_HOVER,
     COLOR_BORDER,
+    COLOR_ON_ACCENT,
     COLOR_TEXT,
     COLOR_TEXT_DIM,
     COLOR_TEXT_FAINT,
@@ -72,7 +75,6 @@ from theme import (
     COLOR_ACCENT_DARK,
     COLOR_ACCENT_DARKER,
     COLOR_DANGER,
-    COLOR_WARN,
     COLOR_BADGE_ARCH_X64,
     COLOR_BADGE_ARCH_X64_TEXT,
     COLOR_BADGE_ARCH_X86,
@@ -288,7 +290,7 @@ class GameRow(ctk.CTkFrame):
             fg_color=COLOR_ACCENT,
             hover_color=COLOR_ACCENT_DARK,
             border_color=COLOR_BORDER,
-            checkmark_color=COLOR_TEXT,
+            checkmark_color=COLOR_ON_ACCENT,
         )
         self.checkbox.pack(side="left", padx=(14, 6), pady=10)
 
@@ -459,7 +461,7 @@ class GameRow(ctk.CTkFrame):
 
         status = self.game.status()
         if status == STATUS_PATCHED:
-            self.status_badge.configure(text="PATCHED", fg_color=COLOR_ACCENT, text_color=("#0F1B12", "#0F1B12"))
+            self.status_badge.configure(text="PATCHED", fg_color=COLOR_ACCENT, text_color=COLOR_ON_ACCENT)
         elif status == STATUS_UNPATCHED:
             self.status_badge.configure(text="UNPATCHED", fg_color=COLOR_BADGE_UNPATCHED, text_color=COLOR_BADGE_UNPATCHED_TEXT)
         elif status == STATUS_MISSING:
@@ -482,12 +484,41 @@ class GameRow(ctk.CTkFrame):
         self.path_label.configure(text=self.game.path)
 
 
-class App(RootCls):
-    DEFAULT_WIDTH = 720
-    DEFAULT_HEIGHT = 900
-    MIN_WIDTH = 640
-    MIN_HEIGHT = 720
+class WindowFit(NamedTuple):
+    # Sizes are in CustomTkinter units (before display scaling), x/y in pixels.
+    width: int
+    height: int
+    min_width: int
+    min_height: int
+    x: int
+    y: int
 
+
+def work_area(window) -> tuple[int, int, int, int]:
+    """(left, top, right, bottom) of the main screen without the taskbar, in pixels."""
+    if sys.platform == "win32":
+        rect = wintypes.RECT()
+        spi_getworkarea = 0x30
+        if ctypes.windll.user32.SystemParametersInfoW(spi_getworkarea, 0, ctypes.byref(rect), 0):
+            return rect.left, rect.top, rect.right, rect.bottom
+    return 0, 0, window.winfo_screenwidth(), window.winfo_screenheight()
+
+
+def fit_window(area: tuple[int, int, int, int], scaling: float) -> WindowFit:
+    """Size and centre the window so it fits the screen at any display scaling."""
+    left, top, right, bottom = area
+    border, title_bar = 16, 40
+    room_w = int((right - left) / scaling) - border
+    room_h = int((bottom - top) / scaling) - title_bar
+    width, height = min(720, room_w), min(900, room_h)
+    return WindowFit(
+        width, height, min(640, room_w), min(560, room_h),
+        x=left + int(((right - left) - width * scaling) / 2),
+        y=top + int(((bottom - top) - (height + title_bar) * scaling) / 2),
+    )
+
+
+class App(RootCls):
     def __init__(self):
         super().__init__()
 
@@ -499,8 +530,9 @@ class App(RootCls):
 
         self.title("AutoSmokeAPI")
         self.configure(fg_color=COLOR_BG)
-        self._apply_window_geometry()
-        self.minsize(self.MIN_WIDTH, self.MIN_HEIGHT)
+        self._fit = fit_window(work_area(self), ctk.ScalingTracker.get_window_scaling(self))
+        self.minsize(self._fit.min_width, self._fit.min_height)
+        self.geometry(f"{self._fit.width}x{self._fit.height}+{self._fit.x}+{self._fit.y}")
 
         self._apply_window_icon()
 
@@ -549,24 +581,11 @@ class App(RootCls):
         except tk.TclError:
             pass
 
-    def _apply_window_geometry(self):
-        screen_w = self.winfo_screenwidth()
-        screen_h = self.winfo_screenheight()
-        w = min(self.DEFAULT_WIDTH, int(screen_w * 0.9))
-        h = min(self.DEFAULT_HEIGHT, int(screen_h * 0.9))
-        w = max(self.MIN_WIDTH, w)
-        h = max(self.MIN_HEIGHT, h)
-        # Nudge y up a bit to account for the taskbar.
-        x = max(0, (screen_w - w) // 2)
-        y = max(0, (screen_h - h) // 2 - 20)
-        self.geometry(f"{w}x{h}+{x}+{y}")
-
     def _apply_window_icon(self):
         # AppUserModelID makes the taskbar group the window under our own
         # icon instead of Python's.
         if sys.platform == "win32":
             try:
-                import ctypes
                 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
                     "Maxterino.AutoSmokeAPI.1"
                 )
@@ -631,7 +650,7 @@ class App(RootCls):
             height=22,
             corner_radius=11,
             font=(FONT_FAMILY, 10, "bold"),
-            text_color=COLOR_TEXT,
+            text_color=COLOR_ON_ACCENT,
             fg_color=COLOR_ACCENT,
             hover_color=COLOR_ACCENT_DARK,
             border_width=0,
@@ -674,7 +693,7 @@ class App(RootCls):
             height=44,
             corner_radius=10,
             font=(FONT_FAMILY, 16, "bold"),
-            text_color=COLOR_TEXT,
+            text_color=COLOR_ON_ACCENT,
             fg_color=COLOR_ACCENT,
             hover_color=COLOR_ACCENT_DARK,
             border_width=0,
@@ -703,7 +722,7 @@ class App(RootCls):
                 parent, text=text, command=command,
                 height=44, corner_radius=10,
                 font=(FONT_FAMILY, 13, "bold"),
-                text_color=COLOR_TEXT,
+                text_color=COLOR_ON_ACCENT,
                 fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_DARK,
                 border_width=0,
             )
@@ -784,8 +803,8 @@ class App(RootCls):
             font=(FONT_FAMILY, 11, "bold"),
             text_color=COLOR_TEXT,
             fg_color=COLOR_BG,
-            button_color=COLOR_ACCENT,
-            button_hover_color=COLOR_ACCENT_DARK,
+            button_color=COLOR_BG_ALT,
+            button_hover_color=COLOR_CARD_HOVER,
             dropdown_fg_color=COLOR_BG,
             dropdown_hover_color=COLOR_CARD_HOVER,
             dropdown_text_color=COLOR_TEXT,
@@ -810,8 +829,8 @@ class App(RootCls):
             font=(FONT_FAMILY, 11, "bold"),
             text_color=COLOR_TEXT,
             fg_color=COLOR_BG,
-            button_color=COLOR_ACCENT,
-            button_hover_color=COLOR_ACCENT_DARK,
+            button_color=COLOR_BG_ALT,
+            button_hover_color=COLOR_CARD_HOVER,
             dropdown_fg_color=COLOR_BG,
             dropdown_hover_color=COLOR_CARD_HOVER,
             dropdown_text_color=COLOR_TEXT,
@@ -858,7 +877,7 @@ class App(RootCls):
             font=(FONT_FAMILY, 11),
             text_color=COLOR_TEXT_DIM,
             fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_DARK,
-            border_color=COLOR_BORDER, checkmark_color=COLOR_TEXT,
+            border_color=COLOR_BORDER, checkmark_color=COLOR_ON_ACCENT,
         )
         self.config_cb.pack(side="left")
 
@@ -877,7 +896,7 @@ class App(RootCls):
         Tooltip(self.config_cb, config_tooltip, delay_ms=500, wraplength=320)
 
     def _build_games_section(self):
-        wrap = ctk.CTkFrame(self, fg_color="transparent")
+        self.games_section = wrap = ctk.CTkFrame(self, fg_color="transparent")
         wrap.pack(side="top", fill="both", expand=True, padx=24, pady=(8, 6))
         wrap.grid_columnconfigure(0, weight=1)
         wrap.grid_rowconfigure(1, weight=1)
@@ -964,7 +983,7 @@ class App(RootCls):
             wrap, fg_color=COLOR_BG_ALT,
             border_color=COLOR_BORDER, border_width=1,
             corner_radius=10,
-            height=160,
+            height=160 if self._fit.height >= 800 else 80,
         )
         log_outer.grid(row=1, column=0, sticky="ew", pady=(6, 0))
         log_outer.grid_propagate(False)

@@ -7,10 +7,12 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
+import customtkinter as ctk
+
 import app as app_module
 import core
 import images
-from app import App, Job
+from app import App, Job, fit_window
 from conftest import SMOKE, X64, make_pe, valve
 from online import OnlineInfo
 
@@ -465,3 +467,102 @@ def test_settings_show_the_online_details(open_app, games, online_info, monkeypa
     window = open_app(batch)
     window._open_settings(next(iter(window.rows.values())))
     assert seen == ["Uses anti-cheat (Easy Anti-Cheat)"]
+
+
+# ----- Display scaling and colours -------------------------------------------------
+
+SCREENS = [((0, 0, 1920, 1032), s) for s in (1.0, 1.25, 1.5, 1.75, 2.0)]
+SCREENS += [((0, 0, 1366, 728), s) for s in (1.0, 1.25, 1.5)]
+SCREENS += [((80, 40, 2560, 1440), 1.0)]  # taskbar on the left and top
+
+
+@pytest.mark.parametrize("work_area,scaling", SCREENS)
+def test_window_fits_the_work_area(work_area, scaling):
+    left, top, right, bottom = work_area
+    fit = fit_window(work_area, scaling)
+    assert fit.min_width <= fit.width and fit.min_height <= fit.height
+    assert fit.x >= left and fit.y >= top
+    assert fit.x + fit.width * scaling <= right
+    assert fit.y + (fit.height + 32) * scaling <= bottom  # 32: title bar
+
+
+def test_window_keeps_its_normal_size_when_there_is_room():
+    fit = fit_window((0, 0, 1920, 1032), 1.0)
+    assert (fit.width, fit.height, fit.min_width, fit.min_height) == (720, 900, 640, 560)
+    assert fit.x == 600
+
+
+@pytest.mark.parametrize("scaling", [1.0, 1.5])
+def test_everything_has_room_at_the_requested_size(open_app, monkeypatch, scaling):
+    monkeypatch.setattr(ctk.ScalingTracker, "get_window_dpi_scaling", classmethod(lambda cls, w: scaling))
+    monkeypatch.setattr(app_module, "work_area", lambda _w: (0, 0, 1920, 1032))
+    requested = []
+    real = App.geometry
+    monkeypatch.setattr(App, "geometry", lambda self, g=None: requested.append(g) or real(self, g))
+    window = open_app(patch_method="hook")
+    window.update_idletasks()
+    fit = fit_window((0, 0, 1920, 1032), scaling)
+    assert f"{fit.width}x{fit.height}+{fit.x}+{fit.y}" in requested
+    sections = [w for w in window.pack_slaves() if w is not window.games_section]
+    fixed = sum(w.winfo_reqheight() + sum(_pad(w)) for w in sections) / scaling
+    assert fit.height - fixed >= 120  # at least one game stays visible
+
+
+def _pad(widget):
+    pady = widget.pack_info()["pady"]
+    return pady if isinstance(pady, tuple) else (pady, pady)
+
+
+def _luminance(rgb):
+    channels = [c / 65535 for c in rgb]
+    r, g, b = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(window, a, b):
+    hi, lo = sorted((_luminance(window.winfo_rgb(c)) for c in (a, b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _all_widgets(widget):
+    for child in widget.winfo_children():
+        yield child
+        yield from _all_widgets(child)
+
+
+@pytest.mark.parametrize("mode,index", [("light", 0), ("dark", 1)])
+def test_all_text_is_readable(open_app, games, online_info, mode, index):
+    from dialogs import GameSettingsDialog, OnlineWarningDialog
+    batch = games(4)
+    core.patch_game(batch[1])
+    core.Path(batch[2].path).unlink()
+    core.backup_path_for(core.Path(batch[3].path)).write_bytes(valve("2"))
+    core.Path(batch[3].path).write_bytes(make_pe(tag=b"other"))
+    window = open_app(batch, appearance_mode=mode, patch_method="hook")
+    window.update_btn.pack()
+    dialogs_open = [GameSettingsDialog(window, batch[0], "x"), OnlineWarningDialog(window, [("A", EAC), ("B", ONLINE)])]
+
+    def pick(color):
+        return color[index] if isinstance(color, (list, tuple)) else color
+
+    checked, bad = 0, []
+    for widget in [w for top in (window, *dialogs_open) for w in _all_widgets(top)]:
+        if not isinstance(widget, (ctk.CTkLabel, ctk.CTkButton, ctk.CTkCheckBox, ctk.CTkOptionMenu, ctk.CTkTextbox)):
+            continue
+        behind = pick(widget.cget("bg_color"))
+        surface = pick(widget.cget("fg_color"))
+        if surface == "transparent" or isinstance(widget, ctk.CTkCheckBox):
+            surface = behind
+        pairs = [(pick(widget.cget("text_color")), surface)]
+        if isinstance(widget, ctk.CTkCheckBox):
+            pairs.append((pick(widget.cget("checkmark_color")), pick(widget.cget("fg_color"))))
+        if isinstance(widget, ctk.CTkOptionMenu):  # its arrow is drawn in the text colour
+            pairs.append((pick(widget.cget("text_color")), pick(widget.cget("button_color"))))
+        for text, background in pairs:
+            checked += 1
+            ratio = _contrast(window, text, background)
+            if ratio < 4.5:
+                label = widget.cget("text") if not isinstance(widget, (ctk.CTkTextbox, ctk.CTkOptionMenu)) else ""
+                bad.append((type(widget).__name__, label, text, background, round(ratio, 2)))
+    assert checked > 40
+    assert not bad
