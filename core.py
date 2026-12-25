@@ -840,8 +840,32 @@ def scan_for_steam_apis(
 
 def _v11_hook_path(raw: dict) -> str:
     """v1.1 stored the .exe path and the hook's filename separately."""
-    exe, name = raw.get("exe_path"), raw.get("hook_dll_name")
+    exe, name = _text(raw, "exe_path"), _text(raw, "hook_dll_name")
     return str(Path(exe).with_name(name)) if exe and name else ""
+
+
+def _text(raw: dict, key: str) -> str:
+    value = raw.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _game_from_dict(raw) -> Game | None:
+    """Rebuild one saved game, or None if the entry is unusable."""
+    if not isinstance(raw, dict):
+        return None
+    path = _text(raw, "path")
+    if not path or steam_dll_kind(Path(path)) is None:
+        return None
+    return Game(
+        path=path,
+        name=_text(raw, "name"),
+        arch=_text(raw, "arch") or ARCH_UNKNOWN,
+        appid=_text(raw, "appid"),
+        exe_path=_text(raw, "exe_path"),
+        exe_confirmed=raw.get("exe_confirmed") is True,
+        hook_path=_text(raw, "hook_path") or _v11_hook_path(raw),
+        config_sha256=_text(raw, "config_sha256"),
+    )
 
 
 @dataclass
@@ -861,48 +885,55 @@ class AppState:
 
     @classmethod
     def from_dict(cls, data: dict) -> "AppState":
-        games_raw = data.get("games", [])
-        games: list[Game] = []
-        for g in games_raw:
-            try:
-                games.append(Game(
-                    path=g.get("path", ""),
-                    name=g.get("name", ""),
-                    arch=g.get("arch", ARCH_UNKNOWN),
-                    appid=g.get("appid", ""),
-                    exe_path=g.get("exe_path", ""),
-                    exe_confirmed=bool(g.get("exe_confirmed", False)),
-                    hook_path=g.get("hook_path") or _v11_hook_path(g),
-                    config_sha256=g.get("config_sha256", ""),
-                ))
-            except TypeError:
-                continue
-        method = data.get("patch_method", METHOD_PROXY)
-        if method not in (METHOD_PROXY, METHOD_HOOK):
-            method = METHOD_PROXY
-        mode = data.get("appearance_mode", "light")
-        if mode not in ("light", "dark"):
-            mode = "light"
+        raw_games = data.get("games")
+        games = [_game_from_dict(g) for g in raw_games] if isinstance(raw_games, list) else []
+        method, mode = data.get("patch_method"), data.get("appearance_mode")
         return cls(
-            games=games,
-            deploy_config=bool(data.get("deploy_config", False)),
-            patch_method=method,
-            appearance_mode=mode,
+            games=[g for g in games if g is not None],
+            deploy_config=data.get("deploy_config") is True,
+            patch_method=method if method in (METHOD_PROXY, METHOD_HOOK) else METHOD_PROXY,
+            appearance_mode=mode if mode in ("light", "dark") else "light",
         )
 
 
-def load_state() -> AppState:
+def _read_state(path: Path) -> AppState | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return AppState.from_dict(data) if isinstance(data, dict) else None
+
+
+def _state_backup() -> Path:
+    return STATE_FILE.with_name(STATE_FILE.name + ".bak")
+
+
+def load_state() -> tuple[AppState, str | None]:
+    """Load the saved list. Returns (state, warning to show the user or None)."""
     if not STATE_FILE.exists():
-        return AppState()
-    try:
-        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return AppState()
-    return AppState.from_dict(data)
+        return AppState(), None
+    state = _read_state(STATE_FILE)
+    if state is not None:
+        return state, None
+
+    corrupt = STATE_FILE.with_name(f"{STATE_FILE.stem}.corrupt{STATE_FILE.suffix}")
+    _move_quietly(STATE_FILE, corrupt)
+    previous = _read_state(_state_backup())
+    outcome = "the previous save was loaded" if previous else "the game list starts empty"
+    return previous or AppState(), (
+        f"The saved game list was damaged, so {outcome}. The damaged file was kept as {corrupt.name}."
+    )
 
 
-def save_state(state: AppState) -> None:
+def save_state(state: AppState) -> str | None:
+    """Save the list, keeping the previous save as .bak. Returns an error message or None."""
+    temp = STATE_FILE.with_name(STATE_FILE.name + _TEMP_SUFFIX)
     try:
-        STATE_FILE.write_text(json.dumps(state.to_dict(), indent=2), encoding="utf-8")
-    except OSError:
-        pass
+        temp.write_text(json.dumps(state.to_dict(), indent=2), encoding="utf-8")
+        if STATE_FILE.exists():
+            shutil.copyfile(STATE_FILE, _state_backup())
+        os.replace(temp, STATE_FILE)
+    except OSError as e:
+        _remove_quietly(temp)
+        return f"Could not save the game list to {STATE_FILE}: {e}"
+    return None

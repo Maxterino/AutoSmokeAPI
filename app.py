@@ -457,7 +457,7 @@ class App(RootCls):
         ctk.set_widget_scaling(1.0)
         ctk.set_window_scaling(1.0)
 
-        self.state_obj: AppState = load_state()
+        self.state_obj, self._state_warning = load_state()
         ctk.set_appearance_mode(self.state_obj.appearance_mode)
 
         self.title("AutoSmokeAPI")
