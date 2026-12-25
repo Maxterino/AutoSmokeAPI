@@ -36,6 +36,8 @@ from core import (
 from popups import Tooltip
 from theme import (
     COLOR_ACCENT,
+    COLOR_ACCENT_DARK,
+    COLOR_ACCENT_DARKER,
     COLOR_BADGE_ARCH_X64,
     COLOR_BADGE_ARCH_X64_TEXT,
     COLOR_BADGE_ARCH_X86,
@@ -49,9 +51,6 @@ from theme import (
     COLOR_CARD,
     COLOR_CARD_HOVER,
     COLOR_DANGER,
-    COLOR_MINT,
-    COLOR_MINT_DARK,
-    COLOR_MINT_TEXT,
     COLOR_ON_ACCENT,
     COLOR_TEXT,
     COLOR_TEXT_DIM,
@@ -91,8 +90,8 @@ def text_colours() -> list[tuple[str, tuple, tuple]]:
     pairs += [("name", COLOR_TEXT, COLOR_CARD), ("path", COLOR_TEXT_DIM, COLOR_CARD), ("chip", COLOR_TEXT_FAINT, COLOR_CARD)]
     pairs += [("button", COLOR_TEXT, COLOR_BG_ALT), ("button hover", COLOR_TEXT, COLOR_CARD_HOVER)]
     pairs += [("remove", COLOR_DANGER, COLOR_BG_ALT), ("remove hover", COLOR_DANGER, COLOR_BADGE_HOVER_DANGER)]
-    pairs += [("empty", COLOR_TEXT_FAINT, COLOR_BG_ALT), ("empty link", COLOR_MINT_TEXT, COLOR_BG_ALT)]
-    pairs += [("check mark", COLOR_ON_ACCENT, COLOR_MINT), ("files", COLOR_MINT_TEXT, COLOR_CARD)]
+    pairs += [("empty", COLOR_TEXT_FAINT, COLOR_BG_ALT), ("empty link", COLOR_ACCENT_DARKER, COLOR_BG_ALT)]
+    pairs += [("check mark", COLOR_ON_ACCENT, COLOR_ACCENT), ("files", COLOR_ACCENT_DARKER, COLOR_CARD)]
     return pairs
 
 
@@ -329,7 +328,7 @@ class GameList(ctk.CTkFrame):
         self.canvas.grid(row=0, column=0, sticky="nsew", padx=(self.px(14), 0), pady=self.px(10))
         self.scrollbar = ctk.CTkScrollbar(
             self, command=self._on_scrollbar,
-            button_color=COLOR_MINT, button_hover_color=COLOR_MINT_DARK,
+            button_color=COLOR_ACCENT_DARK, button_hover_color=COLOR_ACCENT_DARKER,
         )
         self.scrollbar.grid(row=0, column=1, sticky="ns", padx=(2, 6), pady=10)
         self.grid_columnconfigure(1, minsize=self.px(24))  # keeps its room while hidden
@@ -605,7 +604,7 @@ class GameList(ctk.CTkFrame):
         if self._any_games:
             link = self.canvas.create_text(
                 middle, self.canvas.bbox(item)[3] + self.px(10), text="Clear search and filters", anchor="n",
-                font=self._fonts["link"], fill=color(COLOR_MINT_TEXT), tags=("empty", "clear"),
+                font=self._fonts["link"], fill=color(COLOR_ACCENT_DARKER), tags=("empty", "clear"),
             )
             self.canvas.tag_bind(link, "<Button-1>", lambda _e: self.after_idle(self._on_clear_filters))
             self.canvas.tag_bind(link, "<Enter>", lambda _e: self.canvas.configure(cursor="hand2"))
@@ -652,7 +651,7 @@ class GameList(ctk.CTkFrame):
             left, room = px(TEXT_LEFT), card.right - px(RIGHT_SIDE + 12) - px(TEXT_LEFT)
             text(left, card.top + px(25), self._shorten(group.name or "Unknown game", "name", room), "name", COLOR_TEXT, "w")
             if owner is group:
-                text(left, card.top + px(52), group.files_text, "files", COLOR_MINT_TEXT, "w")
+                text(left, card.top + px(52), group.files_text, "files", COLOR_ACCENT_DARKER, "w")
             else:
                 text(left, card.top + px(52), self._shorten(owner.game.path, "path", room), "path", COLOR_TEXT_DIM, "w")
             arch_width = 80 if "+" in owner.arch_badge[0] else 44
@@ -680,7 +679,7 @@ class GameList(ctk.CTkFrame):
         if ticked is False:
             shape(left, top, box, box, px(6), COLOR_CARD, COLOR_BORDER, px(2))
             return
-        shape(left, top, box, box, px(6), COLOR_MINT, COLOR_MINT_DARK, px(1))
+        shape(left, top, box, box, px(6), COLOR_ACCENT)
         points = [(0.25, 0.52), (0.43, 0.70), (0.76, 0.32)] if ticked else [(0.27, 0.5), (0.73, 0.5)]
         self.canvas.create_line(
             *[n for x, y in points for n in (left + box * x, top + box * y)], tags=tag, width=px(2.4),

@@ -70,9 +70,7 @@ from theme import (
     COLOR_TEXT_FAINT,
     COLOR_ACCENT,
     COLOR_ACCENT_DARK,
-    COLOR_MINT,
-    COLOR_MINT_DARK,
-    COLOR_MINT_TEXT,
+    COLOR_ACCENT_DARKER,
     COLOR_DANGER,
     COLOR_BADGE_HOVER_DANGER,
     FONT_FAMILY,
@@ -235,7 +233,7 @@ class App(RootCls):
 
     def _build_ui(self):
         self._build_header()
-        underline = ctk.CTkFrame(self, height=2, fg_color=COLOR_MINT)
+        underline = ctk.CTkFrame(self, height=2, fg_color=COLOR_ACCENT)
         underline.pack(side="top", fill="x", padx=24, pady=(8, 0))
         self._build_action_bar()
         self._build_options_row()
@@ -294,7 +292,7 @@ class App(RootCls):
             text="",
             height=18,
             font=(FONT_FAMILY, 11, "bold", "underline"),
-            text_color=COLOR_MINT_TEXT,
+            text_color=COLOR_ACCENT_DARKER,
             cursor="hand2",
         )
         self.app_update_link.bind("<Button-1>", self._open_app_release)
@@ -308,8 +306,8 @@ class App(RootCls):
             corner_radius=11,
             font=(FONT_FAMILY, 10, "bold"),
             text_color=COLOR_ON_ACCENT,
-            fg_color=COLOR_MINT,
-            hover_color=COLOR_MINT_DARK,
+            fg_color=COLOR_ACCENT,
+            hover_color=COLOR_ACCENT_DARK,
             border_width=0,
         )
         self._smokeapi_release: ReleaseInfo | None = None
@@ -511,7 +509,7 @@ class App(RootCls):
             corner_radius=4, border_width=2,
             font=(FONT_FAMILY, 11),
             text_color=COLOR_TEXT_DIM,
-            fg_color=COLOR_MINT, hover_color=COLOR_MINT_DARK,
+            fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_DARK,
             border_color=COLOR_BORDER, checkmark_color=COLOR_ON_ACCENT,
         )
         self.config_cb.pack(side="left")
@@ -603,7 +601,7 @@ class App(RootCls):
         for event in ("<KeyRelease>", "<<Paste>>", "<<Cut>>"):
             self.search_entry.bind(event, lambda _e: self.after_idle(self._on_search))
         self.search_entry.bind("<Escape>", lambda _e: self._clear_search())
-        self.search_entry.bind("<FocusIn>", lambda _e: box.configure(border_color=COLOR_MINT_TEXT))
+        self.search_entry.bind("<FocusIn>", lambda _e: box.configure(border_color=COLOR_ACCENT_DARKER))
         self.search_entry.bind("<FocusOut>", lambda _e: box.configure(border_color=COLOR_BORDER))
         self.bind("<Control-f>", lambda _e: self.search_entry.focus())
         return box
@@ -633,8 +631,8 @@ class App(RootCls):
                     group, text=text, value=value, variable=variable,
                     command=lambda field=field, variable=variable: self._set_filter(**{field: variable.get()}),
                     radiobutton_width=16, radiobutton_height=16, border_width_unchecked=2, border_width_checked=5,
-                    font=(FONT_FAMILY, 12), text_color=COLOR_TEXT, fg_color=COLOR_MINT,
-                    hover_color=COLOR_MINT_DARK, border_color=COLOR_TEXT_FAINT,
+                    font=(FONT_FAMILY, 12), text_color=COLOR_TEXT, fg_color=COLOR_ACCENT_DARK,
+                    hover_color=COLOR_ACCENT_DARK, border_color=COLOR_TEXT_FAINT,
                 ).pack(anchor="w", pady=(6, 0))
 
     def _build_log_panel(self):
@@ -681,8 +679,8 @@ class App(RootCls):
             font=("Consolas", 10),
             wrap="word",
             border_width=0,
-            scrollbar_button_color=COLOR_MINT,
-            scrollbar_button_hover_color=COLOR_MINT_DARK,
+            scrollbar_button_color=COLOR_ACCENT_DARK,
+            scrollbar_button_hover_color=COLOR_ACCENT_DARKER,
         )
         self.log_text.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
         self.log_text.configure(state="disabled")
@@ -739,7 +737,7 @@ class App(RootCls):
             links_box,
             text="GUI by Maxterino",
             font=(FONT_FAMILY, 11, "underline"),
-            text_color=COLOR_MINT_TEXT,
+            text_color=COLOR_ACCENT_DARKER,
             cursor="hand2",
         )
         gui_link.pack(side="left", padx=(0, 12))
@@ -749,7 +747,7 @@ class App(RootCls):
             links_box,
             text="SmokeAPI by acidicoala",
             font=(FONT_FAMILY, 11, "underline"),
-            text_color=COLOR_MINT_TEXT,
+            text_color=COLOR_ACCENT_DARKER,
             cursor="hand2",
         )
         smoke_link.pack(side="left")
@@ -896,7 +894,7 @@ class App(RootCls):
         active = self._filter.active
         self.filter_btn.configure(
             text=f"Filter ({active})" if active else "Filter",
-            border_color=COLOR_MINT_TEXT if active else COLOR_BORDER,
+            border_color=COLOR_ACCENT_DARKER if active else COLOR_BORDER,
         )
         if self._filter.sort != self.state_obj.sort_by:
             self.state_obj.sort_by = self._filter.sort
@@ -1327,8 +1325,8 @@ class App(RootCls):
         self._refresh_theme_toggle()
 
     def _refresh_theme_toggle(self):
-        """Highlight the active theme button with a mint outline."""
-        active_color = COLOR_MINT
+        """Highlight the active theme button with a green outline."""
+        active_color = COLOR_ACCENT
         empty = ("#E1E6E1", "#2A332C")  # subtle outline for the inactive button
         if self.state_obj.appearance_mode == "dark":
             self.sun_btn.configure(border_width=1, border_color=empty)
