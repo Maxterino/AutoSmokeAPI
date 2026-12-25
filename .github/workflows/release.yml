@@ -1,0 +1,96 @@
+# Builds the release zip from the public source code.
+#
+# - Push a release/* branch: a trial build, to download and test. Nothing is published.
+# - Push a tag like v1.3.0: the real build, with a signed record of where it came
+#   from, attached to a DRAFT release. You publish that by hand, see RELEASING.md.
+name: Release
+
+on:
+  push:
+    branches: ["release/**"]
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Actions are pinned to a commit, so they can't change unnoticed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          $version = python -c "from version import APP_VERSION; print(APP_VERSION)"
+          if ($env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag is $env:GITHUB_REF_NAME, but version.py says $version."
+          }
+
+      # The window tests need a real desktop, so run those on your own PC.
+      - name: Test
+        run: python -m pytest -n 4 -m "not ui"
+
+      - name: Build
+        run: python -m PyInstaller AutoSmokeAPI.spec --clean --noconfirm
+
+      - name: Zip and write the release notes
+        run: |
+          $version = python -c "from version import APP_VERSION; print(APP_VERSION)"
+          New-Item -ItemType Directory release | Out-Null
+          $zip = "release/AutoSmokeAPI-v$version.zip"
+          Compress-Archive -Path dist/AutoSmokeAPI -DestinationPath $zip -CompressionLevel Optimal
+          python tools/release_notes.py $version $zip release/notes.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content release/notes.md | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  draft-release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job may write, and it runs none of the project's dependencies.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Sign where the zip came from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*.zip
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" release/*.zip --draft --verify-tag
+          --title "AutoSmokeAPI $GITHUB_REF_NAME" --notes-file release/notes.md

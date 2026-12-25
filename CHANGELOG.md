@@ -5,9 +5,18 @@
 ### New
 - **Warning for online games.** Before patching, AutoSmokeAPI checks for anti-cheat and online features and lets you skip those games, cancel, or continue at your own risk.
 - **Hook file choice.** Hook mode can use `version.dll`, `winhttp.dll` or `winmm.dll`, automatically or by choice ([#1](https://github.com/Maxterino/AutoSmokeAPI/issues/1)).
-- **Update notice.** AutoSmokeAPI checks for a new version of itself at every start.
+- **One-click updates.** AutoSmokeAPI checks for a new version of itself at every start. The yellow button installs it and restarts the app.
+- **Search, filter and sort** the game list. Patch, Revert and the list buttons only affect the games that are shown.
+- **One card per game.** A game with several steam_api files is one card, which you can open to pick single files.
+- **Verifiable downloads.** Releases are built by GitHub from the public source code, with a SHA-256 checksum and a virus scan.
 - **⋯ button per game** to see what was detected and pick the right `.exe`.
 - Drop a whole game folder onto the window to add it.
+- Rest the mouse on a path to see all of it.
+
+### Changed
+- Long lists scroll smoothly, and the app starts faster.
+- Nothing is ticked at startup, so Patch never targets everything by accident.
+- "Method" is now called "Mode". Its explanation, and that of the config option, open from an "i" icon.
 
 ### Fixed: your game files
 - Hook mode no longer overwrites or deletes a game's own `version.dll`.
@@ -26,6 +35,8 @@
 - Buttons that would interfere are disabled while the app is working.
 - The window fits on screens with display scaling, and all text is readable in dark mode.
 - Cancelling a scan keeps what was found.
+- More games get their image, and failed image downloads are tried again.
+- Clicking an open dropdown menu closes it.
 
 ## 1.1.0
 

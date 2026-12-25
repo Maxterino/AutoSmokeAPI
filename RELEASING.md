@@ -36,16 +36,21 @@ git switch -c release/1.3.0 develop
 3. Refresh the bundled anti-cheat list: `python tools/refresh_anticheat.py`
 4. Run the tests and commit: `git commit -am "chore: prepare release 1.3.0"`
 
-## 3. Build and check
+## 3. Test the build
 
-`build.bat` deletes `build\` and `dist\` first, including a game list saved by an app you ran from `dist\`.
+The window tests only run on your own PC, so run all tests there first: `python -m pytest -n 4`.
 
-```powershell
-.\build.bat
-Compress-Archive -Path dist\AutoSmokeAPI -DestinationPath AutoSmokeAPI-v1.3.0.zip -CompressionLevel Optimal
+```bash
+git push -u origin release/1.3.0
 ```
 
-Zip it **before** starting the app from `dist\`, or your own game list ends up in the zip. Then start it once and patch and revert a game. Fix problems on the release branch.
+GitHub now makes a trial build, without publishing anything:
+
+1. Open <https://github.com/Maxterino/AutoSmokeAPI/actions> and click the newest **Release** run. It takes a few minutes.
+2. When it is green, download **release** under **Artifacts**. The zip for users is inside it.
+3. Unzip that one, start the app, and patch and revert a game.
+
+Fix problems on the release branch and push again. To build on your own PC instead, run `build.bat`. It deletes `build\` and `dist\` first, including a game list saved by an app you ran from `dist\`.
 
 ## 4. Finish the release
 
@@ -55,22 +60,36 @@ git merge --no-ff release/1.3.0
 git tag -a v1.3.0 -m "AutoSmokeAPI v1.3.0"
 git switch develop
 git merge --no-ff release/1.3.0
-git branch -d release/1.3.0
 git push origin main develop v1.3.0
+git branch -d release/1.3.0
+git push origin --delete release/1.3.0
 ```
 
-## 5. Publish on GitHub
+Pushing the tag starts the real build. It ends with a **draft** release that only you can see, with the zip, the changelog, the SHA-256 and the VirusTotal link filled in. The tag has to match `version.py`, or the build stops.
 
-1. Go to <https://github.com/Maxterino/AutoSmokeAPI/releases> and click **Draft a new release**.
-2. Choose the tag `v1.3.0` and use `AutoSmokeAPI v1.3.0` as the title.
-3. Paste the section from `CHANGELOG.md`.
-4. Attach `AutoSmokeAPI-v1.3.0.zip`.
-5. Keep **Set as the latest release** checked and publish.
+## 5. Scan it with VirusTotal
 
-The tag has to look like `v1.3.0`: the app compares it with its own version to show **Update available!**. Pre-releases are not offered to users.
+The link in the draft only works after you upload the zip once. No account is needed.
+
+1. Open <https://github.com/Maxterino/AutoSmokeAPI/releases>, open the **Draft** and download its zip. Use this one, not the trial build: every build has its own SHA-256.
+2. Go to <https://www.virustotal.com>, click **Choose file**, pick the zip and confirm the upload. Uploaded files are public, which is fine for a release.
+3. Wait until the scan is done, usually a few minutes.
+4. Click the **VirusTotal report** link in the draft. It should open the same report. If it says the file isn't found, you uploaded another zip.
+
+A few warnings are normal for an unsigned Python program that replaces DLLs. Look at who warns:
+
+- **Only a few, with names like `Generic`, `ML`, `AI` or `Heuristic`:** most likely false alarms.
+- **Many scanners, or several big ones (Microsoft, Kaspersky, Bitdefender, ESET):** don't publish yet. Compare with the report of the previous release and find out what changed.
+- **Microsoft warns and you are sure it is wrong:** report it at <https://www.microsoft.com/en-us/wdsi/filesubmission> as a software developer. Defender is what most users have.
+
+## 6. Publish
+
+Open the draft on GitHub, click the pencil, check the text, keep **Set as the latest release** checked and click **Publish release**.
+
+The app compares the tag with its own version to show **Update available!**. Pre-releases are not offered to users.
 
 ## Tips
 
 - Windows SmartScreen warns because the `.exe` isn't code-signed. Users click **More info → Run anyway**. Only a paid certificate removes the warning.
-- If a release zip is broken, replace the file on the GitHub release; the download link stays the same.
+- If a release zip is broken, release a new version, such as `1.3.1`. Replacing the file breaks its SHA-256, virus scan and signed record.
 - Don't delete old releases. GitHub always shows the newest as "latest".
