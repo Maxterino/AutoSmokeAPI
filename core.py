@@ -1,15 +1,25 @@
 """Core logic for AutoSmokeAPI: PE detection, patching, scanning, persistence."""
 from __future__ import annotations
 
+import filecmp
 import json
 import os
 import re
 import shutil
-import struct
 import sys
 from dataclasses import dataclass, asdict, field
+from enum import Enum, auto
 from pathlib import Path
 from typing import Iterable
+
+from pe import (
+    ARCH_32,
+    ARCH_64,
+    ARCH_UNKNOWN,
+    detect_pe_arch,
+    is_smokeapi_dll,
+    is_valve_signed,
+)
 
 # APP_DIR: bundled read-only data (lives in PyInstaller's _MEIPASS when frozen).
 # USER_DIR: writable state next to the .exe; survives across runs.
@@ -26,14 +36,11 @@ SMOKE_CONFIG = SMOKEAPI_DIR / "SmokeAPI.config.json"
 
 STATE_FILE = USER_DIR / "autosmokeapi_state.json"
 
-ARCH_32 = "x86"
-ARCH_64 = "x64"
-ARCH_UNKNOWN = "unknown"
-
 STATUS_PATCHED = "patched"
 STATUS_UNPATCHED = "unpatched"
 STATUS_MISSING = "missing"
-STATUS_UNKNOWN = "unknown"
+STATUS_BROKEN = "broken"    # half a patch: SmokeAPI or the original is gone
+STATUS_FOREIGN = "foreign"  # someone else's DLL sits on top of a backup
 
 METHOD_PROXY = "proxy"
 METHOD_HOOK = "hook"
@@ -42,41 +49,6 @@ METHOD_HOOK = "hook"
 # the game's main .exe; version.dll has the broadest game compatibility.
 HOOK_DEFAULT_NAME = "version.dll"
 HOOK_VALID_NAMES = ("version.dll", "winhttp.dll", "winmm.dll")
-
-
-def detect_pe_arch(dll_path: Path) -> str:
-    """Read the PE header and return ARCH_32, ARCH_64, or ARCH_UNKNOWN.
-
-    Falls back to filename heuristic if the header is unreadable.
-    """
-    try:
-        with open(dll_path, "rb") as f:
-            mz = f.read(2)
-            if mz != b"MZ":
-                return _arch_from_name(dll_path)
-            f.seek(0x3C)
-            e_lfanew = struct.unpack("<I", f.read(4))[0]
-            f.seek(e_lfanew)
-            pe_sig = f.read(4)
-            if pe_sig != b"PE\0\0":
-                return _arch_from_name(dll_path)
-            machine = struct.unpack("<H", f.read(2))[0]
-            if machine == 0x014C:
-                return ARCH_32
-            if machine == 0x8664:
-                return ARCH_64
-            return ARCH_UNKNOWN
-    except OSError:
-        return _arch_from_name(dll_path)
-
-
-def _arch_from_name(dll_path: Path) -> str:
-    name = dll_path.name.lower()
-    if name == "steam_api64.dll":
-        return ARCH_64
-    if name == "steam_api.dll":
-        return ARCH_32
-    return ARCH_UNKNOWN
 
 
 def steam_dll_kind(path: Path) -> str | None:
@@ -99,12 +71,11 @@ def backup_path_for(steam_dll: Path) -> Path:
     raise ValueError(f"Not a recognized Steamworks DLL: {steam_dll.name}")
 
 
-def smoke_source_dll(arch: str) -> Path:
-    if arch == ARCH_64:
-        return SMOKE_DLL_64
-    if arch == ARCH_32:
-        return SMOKE_DLL_32
-    raise ValueError(f"Cannot pick SmokeAPI DLL for arch={arch}")
+def _smoke_dll_or_error(arch: str) -> Path:
+    source = {ARCH_32: SMOKE_DLL_32, ARCH_64: SMOKE_DLL_64}[arch]
+    if not source.exists():
+        raise PatchError(f"Missing SmokeAPI DLL: {source}")
+    return source
 
 
 @dataclass
@@ -152,24 +123,56 @@ class Game:
             self.appid = detect_appid_for_dll(self.dll_path) or ""
 
     def has_proxy_patch(self) -> bool:
-        return self.backup_path.exists() and self.dll_path.exists()
+        return proxy_state(self) == _Proxy.PATCHED
 
     def has_hook_patch(self) -> bool:
         artifact = self.hook_artifact()
         return artifact is not None and artifact.exists()
 
     def status(self) -> str:
-        dll = self.dll_path
-        backup = self.backup_path
-        if self.has_proxy_patch() or self.has_hook_patch():
+        state = proxy_state(self)
+        if state == _Proxy.FOREIGN:
+            return STATUS_FOREIGN
+        if state in (_Proxy.NO_ORIGINAL, _Proxy.NO_DLL):
+            return STATUS_BROKEN
+        if state == _Proxy.PATCHED or self.has_hook_patch():
             return STATUS_PATCHED
-        if dll.exists():
-            return STATUS_UNPATCHED
-        if backup.exists():
-            # Proxy DLL gone but backup is still there - half-broken state, but
-            # we can revert from it.
-            return STATUS_PATCHED
-        return STATUS_MISSING
+        return STATUS_MISSING if state == _Proxy.MISSING else STATUS_UNPATCHED
+
+
+class _Proxy(Enum):
+    """What the game's steam_api DLL and its *_o.dll backup look like right now."""
+    CLEAN = auto()        # game's own DLL, no backup
+    PATCHED = auto()      # SmokeAPI on top of a backed-up original
+    RESTORED = auto()     # Steam put a genuine DLL back; the backup is outdated
+    FOREIGN = auto()      # unknown DLL on top of a backup, e.g. another unlocker
+    NO_ORIGINAL = auto()  # SmokeAPI, but the original is nowhere to be found
+    NO_DLL = auto()       # only the backup is left
+    MISSING = auto()      # nothing here
+
+
+def proxy_state(game: Game) -> _Proxy:
+    """Look at the files themselves. A backup alone proves nothing: Steam or
+    another tool may have replaced the DLL since we patched it.
+    """
+    dll, backup = game.dll_path, game.backup_path
+    has_backup = backup.exists() and not is_smokeapi_dll(backup)
+    if not dll.exists():
+        return _Proxy.NO_DLL if has_backup else _Proxy.MISSING
+    if is_smokeapi_dll(dll):
+        return _Proxy.PATCHED if has_backup else _Proxy.NO_ORIGINAL
+    if not has_backup:
+        return _Proxy.CLEAN
+    if _same_content(dll, backup) or is_valve_signed(dll):
+        return _Proxy.RESTORED
+    return _Proxy.FOREIGN
+
+
+def _same_content(a: Path, b: Path) -> bool:
+    try:
+        return filecmp.cmp(a, b, shallow=False)
+    except OSError:
+        return False
 
 
 def detect_game_name(dll_path: Path) -> str:
@@ -263,62 +266,111 @@ def game_root_for(dll_path: Path) -> Path:
     return dll_path.parent
 
 
-# ----- Raw proxy-mode primitives -------------------------------------------
+# ----- File helpers ---------------------------------------------------------
+
+_TEMP_SUFFIX = ".autosmokeapi-tmp"
+
+
+def _file_error(action: str, error: OSError) -> PatchError:
+    hint = ""
+    if isinstance(error, PermissionError):
+        hint = (" Close the game and try again. If it isn't running, "
+                "run AutoSmokeAPI as administrator.")
+    return PatchError(f"Could not {action}: {error}.{hint}")
+
+
+def _remove_quietly(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _move_quietly(source: Path, target: Path) -> None:
+    try:
+        os.replace(source, target)
+    except OSError:
+        pass  # the caller already reports the original error
+
+
+def _copy_beside(source: Path, target: Path) -> Path:
+    """Copy `source` to a temporary file next to `target`, ready for os.replace."""
+    temp = target.with_name(target.name + _TEMP_SUFFIX)
+    try:
+        shutil.copyfile(source, temp)
+    except OSError as e:
+        _remove_quietly(temp)
+        raise _file_error(f"copy SmokeAPI to {target.parent}", e) from e
+    return temp
+
+
+# ----- Proxy mode -----------------------------------------------------------
+
+_VERIFY_HINT = (
+    "In Steam, open the game's Properties > Installed Files and choose "
+    "'Verify integrity of game files', then try again."
+)
+
+
+def _refuse_foreign(game: Game) -> PatchError:
+    return PatchError(
+        f"{game.dll_path.name} belongs to another unlocker or mod, so it was left alone. "
+        f"Remove that first. {_VERIFY_HINT}"
+    )
+
+
+def _refuse_no_original(game: Game) -> PatchError:
+    return PatchError(f"SmokeAPI is installed but the original {game.dll_path.name} is gone. {_VERIFY_HINT}")
+
 
 def _patch_proxy(game: Game) -> None:
-    dll = game.dll_path
-    backup = game.backup_path
-
-    if not dll.exists() and not backup.exists():
+    dll, backup = game.dll_path, game.backup_path
+    state = proxy_state(game)
+    if state == _Proxy.MISSING:
         raise PatchError(f"DLL not found: {dll}")
+    if state == _Proxy.FOREIGN:
+        raise _refuse_foreign(game)
+    if state == _Proxy.NO_ORIGINAL:
+        raise _refuse_no_original(game)
 
-    arch = detect_pe_arch(dll if dll.exists() else backup)
+    dll_is_original = state in (_Proxy.CLEAN, _Proxy.RESTORED)
+    arch = detect_pe_arch(dll if dll_is_original else backup)
     if arch == ARCH_UNKNOWN:
         raise PatchError(f"Could not determine architecture of {dll.name}")
     game.arch = arch
 
-    source = smoke_source_dll(arch)
-    if not source.exists():
-        raise PatchError(f"Missing SmokeAPI DLL: {source}")
-
-    if not backup.exists():
-        try:
-            dll.rename(backup)
-        except OSError as e:
-            raise PatchError(f"Could not rename {dll.name} -> {backup.name}: {e}") from e
-    elif dll.exists():
-        # Backup exists, so the current DLL is the SmokeAPI proxy from a
-        # previous patch. Replace it with our bundled (possibly newer) version.
-        try:
-            dll.unlink()
-        except OSError as e:
-            raise PatchError(f"Could not remove existing {dll.name}: {e}") from e
-
+    temp = _copy_beside(_smoke_dll_or_error(arch), dll)
+    moved = False
     try:
-        shutil.copy2(source, dll)
+        if dll_is_original:
+            os.replace(dll, backup)
+            moved = True
+        os.replace(temp, dll)
     except OSError as e:
-        if backup.exists() and not dll.exists():
-            try:
-                backup.rename(dll)
-            except OSError:
-                pass
-        raise PatchError(f"Could not copy SmokeAPI DLL: {e}") from e
+        if moved:
+            _move_quietly(backup, dll)
+        _remove_quietly(temp)
+        raise _file_error(f"replace {dll.name}", e) from e
 
 
-def _revert_proxy(game: Game) -> None:
-    dll = game.dll_path
-    backup = game.backup_path
-    if not backup.exists():
-        return
-    if dll.exists():
-        try:
-            dll.unlink()
-        except OSError as e:
-            raise PatchError(f"Could not remove SmokeAPI DLL: {e}") from e
+def _revert_proxy(game: Game) -> bool:
+    """Undo proxy mode. Returns False if there was nothing to undo."""
+    dll, backup = game.dll_path, game.backup_path
+    state = proxy_state(game)
+    if state == _Proxy.FOREIGN:
+        raise _refuse_foreign(game)
+    if state == _Proxy.NO_ORIGINAL:
+        raise _refuse_no_original(game)
     try:
-        backup.rename(dll)
+        if state in (_Proxy.PATCHED, _Proxy.NO_DLL):
+            os.replace(backup, dll)
+        elif state == _Proxy.RESTORED:
+            backup.unlink()
+        else:
+            return False
     except OSError as e:
-        raise PatchError(f"Could not restore {backup.name} -> {dll.name}: {e}") from e
+        raise _file_error(f"restore {dll.name}", e) from e
+    return True
 
 
 # ----- Raw hook-mode primitives --------------------------------------------
@@ -339,10 +391,7 @@ def _patch_hook(game: Game, hook_dll_name: str = HOOK_DEFAULT_NAME) -> None:
         raise PatchError("Could not determine architecture for hook install")
     game.arch = arch
 
-    source = smoke_source_dll(arch)
-    if not source.exists():
-        raise PatchError(f"Missing SmokeAPI DLL: {source}")
-
+    source = _smoke_dll_or_error(arch)
     target_dll = exe.parent / hook_dll_name
     try:
         shutil.copy2(source, target_dll)
@@ -440,27 +489,15 @@ def revert_game(game: Game) -> None:
     """Revert whichever patch is currently installed (or recorded). Cleans up
     any deployed SmokeAPI.config.json too.
     """
-    reverted_anything = False
-
-    if game.has_proxy_patch() or game.backup_path.exists():
-        _revert_proxy(game)
-        reverted_anything = True
-
+    # Hook first: it can be removed even if the proxy side has to refuse.
     if game.has_hook_patch():
         _revert_hook(game)
-        reverted_anything = True
+    game.hook_dll_name = ""
 
+    _revert_proxy(game)
     _cleanup_stale_config(game)
-
-    if not reverted_anything and game.dll_path.exists():
-        # Already vanilla.
-        game.patch_method = ""
-        game.config_deployed = False
-        return
-
     game.patch_method = ""
     game.config_deployed = False
-    game.hook_dll_name = ""
 
 
 _VDF_PATH_RE = re.compile(r'"path"\s*"([^"]+)"', re.IGNORECASE)

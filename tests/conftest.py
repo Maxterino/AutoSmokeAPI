@@ -68,3 +68,34 @@ def make_game(tmp_path):
             p.write_bytes(data)
         return root
     return build
+
+
+SMOKE = {arch: make_pe(arch, tag=b"SmokeAPI-" + arch.encode(), size=4096) for arch in (X86, X64)}
+
+
+def valve(version: str, arch: str = X64) -> bytes:
+    """A stand-in for a genuine Steamworks DLL; see the `smoke` fixture."""
+    return make_pe(arch, tag=b"VALVE-SIGNED " + version.encode())
+
+
+@pytest.fixture
+def smoke(tmp_path, monkeypatch):
+    """Point core at small fake SmokeAPI DLLs and a fake signature check."""
+    import core
+
+    folder = tmp_path / "SmokeAPI"
+    folder.mkdir()
+    for arch, name in ((X86, "SMOKE_DLL_32"), (X64, "SMOKE_DLL_64")):
+        p = folder / f"{name}.dll"
+        p.write_bytes(SMOKE[arch])
+        monkeypatch.setattr(core, name, p)
+    monkeypatch.setattr(
+        core, "is_valve_signed",
+        lambda p: Path(p).exists() and b"VALVE-SIGNED" in Path(p).read_bytes(),
+    )
+    return folder
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    """Every file below root with its content, to prove nothing else changed."""
+    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}

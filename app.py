@@ -39,6 +39,8 @@ from core import (
     PatchError,
     SMOKE_DLL_64,
     SMOKEAPI_DIR,
+    STATUS_BROKEN,
+    STATUS_FOREIGN,
     STATUS_MISSING,
     STATUS_PATCHED,
     STATUS_UNPATCHED,
@@ -426,8 +428,10 @@ class GameRow(ctk.CTkFrame):
             self.status_badge.configure(text="UNPATCHED", fg_color=COLOR_BADGE_UNPATCHED, text_color=COLOR_BADGE_UNPATCHED_TEXT)
         elif status == STATUS_MISSING:
             self.status_badge.configure(text="MISSING", fg_color=COLOR_BADGE_MISSING, text_color=COLOR_DANGER)
-        else:
-            self.status_badge.configure(text="UNKNOWN", fg_color=COLOR_BADGE_UNPATCHED, text_color=COLOR_TEXT_DIM)
+        elif status == STATUS_BROKEN:
+            self.status_badge.configure(text="BROKEN", fg_color=COLOR_BADGE_MISSING, text_color=COLOR_DANGER)
+        elif status == STATUS_FOREIGN:
+            self.status_badge.configure(text="OTHER MOD", fg_color=COLOR_BADGE_ARCH_X86, text_color=COLOR_BADGE_ARCH_X86_TEXT)
 
         # Method + config chip: only meaningful while patched.
         if status == STATUS_PATCHED and self.game.patch_method:
