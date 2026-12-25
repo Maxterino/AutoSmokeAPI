@@ -435,7 +435,7 @@ class GameRow(ctk.CTkFrame):
         # Method + config chip: only meaningful while patched.
         if status == STATUS_PATCHED:
             chip = f"via {self.game.installed_as()}"
-            if self.game.config_deployed:
+            if self.game.has_config():
                 chip += "  +  config"
             self.method_chip.configure(text=chip)
         else:

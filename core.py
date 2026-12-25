@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import filecmp
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,7 @@ from typing import Iterable
 
 from game_files import (
     HOOK_VALID_NAMES,
+    STEAM_DLL_NAMES,
     GameFiles,
     choose_hook_name,
     find_main_exe,
@@ -39,7 +41,8 @@ else:
 SMOKEAPI_DIR = APP_DIR / "SmokeAPI"
 SMOKE_DLL_32 = SMOKEAPI_DIR / "smoke_api32.dll"
 SMOKE_DLL_64 = SMOKEAPI_DIR / "smoke_api64.dll"
-SMOKE_CONFIG = SMOKEAPI_DIR / "SmokeAPI.config.json"
+CONFIG_NAME = "SmokeAPI.config.json"
+SMOKE_CONFIG = SMOKEAPI_DIR / CONFIG_NAME
 
 STATE_FILE = USER_DIR / "autosmokeapi_state.json"
 
@@ -95,8 +98,8 @@ class Game:
     exe_confirmed: bool = False
     # The SmokeAPI DLL installed for hook mode, "" if none.
     hook_path: str = ""
-    # Whether we deployed a SmokeAPI.config.json the last time we patched.
-    config_deployed: bool = False
+    # Hash of the SmokeAPI.config.json we last wrote, to tell it from an edited one.
+    config_sha256: str = ""
 
     @property
     def dll_path(self) -> Path:
@@ -127,6 +130,13 @@ class Game:
         found = ["proxy"] if proxy_state(self) == _Proxy.PATCHED else []
         found += [f"hook ({hook.name})" for hook in find_hook_installs(self)]
         return " + ".join(found)
+
+    def has_config(self) -> bool:
+        """True if an installed SmokeAPI DLL has a config file next to it."""
+        folders = {hook.parent for hook in find_hook_installs(self)}
+        if proxy_state(self) == _Proxy.PATCHED:
+            folders.add(self.folder)
+        return any((folder / CONFIG_NAME).is_file() for folder in folders)
 
     def status(self) -> str:
         state = proxy_state(self)
@@ -421,32 +431,86 @@ def _tidy_hook_backups(game: Game) -> None:
                 _remove_quietly(backup)
 
 
-# ----- Config deploy/cleanup -----------------------------------------------
+# ----- SmokeAPI.config.json -------------------------------------------------
 
-def _config_target_for(game: Game, method: str) -> Path | None:
-    """Where SmokeAPI.config.json belongs for the given method."""
-    if method == METHOD_PROXY:
-        return game.dll_path.with_name("SmokeAPI.config.json")
-    if method == METHOD_HOOK and game.hook_path:
-        return Path(game.hook_path).with_name("SmokeAPI.config.json")
-    return None
+def render_config() -> bytes:
+    """The bundled config, but with logging off because it slows games down."""
+    try:
+        config = json.loads(SMOKE_CONFIG.read_text(encoding="utf-8"))
+        config["logging"] = False
+    except (OSError, ValueError, TypeError) as e:
+        raise PatchError(f"Could not read the bundled config {SMOKE_CONFIG}: {e}") from e
+    return (json.dumps(config, indent=2) + "\n").encode("utf-8")
 
 
-def _cleanup_stale_config(game: Game) -> None:
-    """Remove any SmokeAPI.config.json this game might have deployed previously,
-    regardless of which method was used.
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _is_edited(game: Game, config: Path) -> bool:
+    """True unless the file is exactly something this app put there."""
+    try:
+        current = config.read_bytes()
+        if _sha256(current) == game.config_sha256:
+            return False
+        return current not in (SMOKE_CONFIG.read_bytes(), render_config())
+    except (OSError, PatchError):
+        return True
+
+
+def _smokeapi_uses(folder: Path) -> bool:
+    names = STEAM_DLL_NAMES + HOOK_VALID_NAMES
+    return any((folder / n).is_file() and is_smokeapi_dll(folder / n) for n in names)
+
+
+def _config_backups(folder: Path) -> list[Path]:
+    """Set-aside configs, newest first."""
+    return sorted(folder.glob(f"{CONFIG_NAME}.bak*"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def _update_configs(game: Game, folders: list[Path], target: Path, new_config: bytes | None) -> None:
+    """Make `target` the only config this game uses.
+
+    An edited config always wins and moves along if the install moved. Files
+    we wrote ourselves are replaced by `new_config`, or removed if it is None.
     """
-    candidates = [
-        game.dll_path.with_name("SmokeAPI.config.json"),
-    ]
-    if game.exe_path:
-        candidates.append(Path(game.exe_path).parent / "SmokeAPI.config.json")
-    for p in candidates:
-        if p.exists():
-            try:
-                p.unlink()
-            except OSError:
-                pass
+    for folder in folders:
+        config = folder / CONFIG_NAME
+        if config == target or not config.is_file() or _smokeapi_uses(folder):
+            continue
+        if not _is_edited(game, config):
+            config.unlink()
+        elif not target.exists() or not _is_edited(game, target):
+            os.replace(config, target)
+
+    if target.exists() and _is_edited(game, target):
+        return
+    if new_config is None:
+        target.unlink(missing_ok=True)
+        return
+    backups = _config_backups(target.parent)
+    if backups:
+        os.replace(backups[0], target)
+        return
+    temp = target.with_name(target.name + _TEMP_SUFFIX)
+    temp.write_bytes(new_config)
+    os.replace(temp, target)
+    game.config_sha256 = _sha256(new_config)
+
+
+def _retire_configs(game: Game, folders: list[Path]) -> None:
+    """After a revert: remove our configs and set edited ones aside as .bak."""
+    for folder in folders:
+        config = folder / CONFIG_NAME
+        if not config.is_file() or _smokeapi_uses(folder):
+            continue
+        if not _is_edited(game, config):
+            config.unlink()
+            continue
+        backup, n = folder / f"{CONFIG_NAME}.bak", 2
+        while backup.exists():
+            backup, n = folder / f"{CONFIG_NAME}.bak{n}", n + 1
+        os.replace(config, backup)
 
 
 # ----- High-level patch/revert ---------------------------------------------
@@ -494,8 +558,9 @@ def patch_game(
     if method not in (METHOD_PROXY, METHOD_HOOK):
         raise PatchError(f"Unknown patch method: {method}")
 
+    new_config = render_config() if deploy_config else None
     old_hooks = _locate_hooks(game, need_exe=method == METHOD_HOOK)
-    _cleanup_stale_config(game)
+    folders = list(dict.fromkeys([game.folder] + [hook.parent for hook in old_hooks]))
 
     if method == METHOD_PROXY:
         is_new = proxy_state(game) != _Proxy.PATCHED
@@ -522,16 +587,11 @@ def patch_game(
             raise
         game.hook_path = str(target)
 
-    if deploy_config and SMOKE_CONFIG.exists():
-        target = _config_target_for(game, method)
-        if target is not None:
-            try:
-                shutil.copy2(SMOKE_CONFIG, target)
-                game.config_deployed = True
-            except OSError as e:
-                raise PatchError(f"Patched, but failed to deploy config: {e}") from e
-    else:
-        game.config_deployed = False
+    installed_in = Path(game.hook_path).parent if method == METHOD_HOOK else game.folder
+    try:
+        _update_configs(game, folders, installed_in / CONFIG_NAME, new_config)
+    except OSError as e:
+        raise PatchError(f"Patched, but could not update {CONFIG_NAME}: {e}") from e
 
 
 def revert_game(game: Game) -> None:
@@ -539,14 +599,18 @@ def revert_game(game: Game) -> None:
     any deployed SmokeAPI.config.json too.
     """
     # Hooks first: they can be removed even if the proxy side has to refuse.
-    for hook in _locate_hooks(game, need_exe=False):
+    hooks = _locate_hooks(game, need_exe=False)
+    folders = list(dict.fromkeys([game.folder] + [hook.parent for hook in hooks]))
+    for hook in hooks:
         _remove_hook(hook)
     _tidy_hook_backups(game)
     game.hook_path = ""
 
     _revert_proxy(game)
-    _cleanup_stale_config(game)
-    game.config_deployed = False
+    try:
+        _retire_configs(game, folders)
+    except OSError as e:
+        raise PatchError(f"Reverted, but could not clean up {CONFIG_NAME}: {e}") from e
 
 
 _VDF_PATH_RE = re.compile(r'"path"\s*"([^"]+)"', re.IGNORECASE)
@@ -809,7 +873,7 @@ class AppState:
                     exe_path=g.get("exe_path", ""),
                     exe_confirmed=bool(g.get("exe_confirmed", False)),
                     hook_path=g.get("hook_path") or _v11_hook_path(g),
-                    config_deployed=bool(g.get("config_deployed", False)),
+                    config_sha256=g.get("config_sha256", ""),
                 ))
             except TypeError:
                 continue
