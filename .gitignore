@@ -18,6 +18,8 @@ AutoSmokeAPI-*.zip
 # Runtime / user data
 autosmokeapi_state.json
 .image_cache/
+.online_cache/
+autosmokeapi_state*.json*
 
 # IDE
 .vscode/

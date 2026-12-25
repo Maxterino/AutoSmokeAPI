@@ -1,0 +1,2119 @@
+{
+"source": "https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet (MIT, see anticheat-LICENSE.txt)",
+"date": "2026-12-25",
+"games": {
+"10": [
+"VAC"
+],
+"20": [
+"VAC"
+],
+"30": [
+"VAC"
+],
+"40": [
+"VAC"
+],
+"60": [
+"VAC"
+],
+"70": [
+"VAC"
+],
+"80": [
+"VAC"
+],
+"240": [
+"VAC"
+],
+"300": [
+"VAC"
+],
+"320": [
+"VAC"
+],
+"360": [
+"VAC"
+],
+"440": [
+"VAC"
+],
+"500": [
+"Valve Anti-Cheat"
+],
+"550": [
+"VAC"
+],
+"570": [
+"VAC"
+],
+"730": [
+"VAC"
+],
+"1200": [
+"VAC"
+],
+"1250": [
+"VAC"
+],
+"2200": [
+"PunkBuster"
+],
+"2210": [
+"PunkBuster"
+],
+"2400": [
+"VAC"
+],
+"2620": [
+"PunkBuster"
+],
+"2630": [
+"PunkBuster"
+],
+"4000": [
+"VAC"
+],
+"4920": [
+"VAC"
+],
+"6510": [
+"VAC"
+],
+"7940": [
+"PunkBuster"
+],
+"9010": [
+"PunkBuster"
+],
+"9460": [
+"PunkBuster"
+],
+"10090": [
+"PunkBuster",
+"Treyarch Anti-Cheat"
+],
+"10180": [
+"VAC"
+],
+"11610": [
+"XIGNCODE3"
+],
+"13140": [
+"PunkBuster"
+],
+"13520": [
+"PunkBuster"
+],
+"13540": [
+"PunkBuster"
+],
+"15000": [
+"PunkBuster"
+],
+"17300": [
+"PunkBuster"
+],
+"17430": [
+"PunkBuster"
+],
+"17500": [
+"VAC"
+],
+"17520": [
+"VAC"
+],
+"17570": [
+"VAC"
+],
+"17700": [
+"VAC"
+],
+"17710": [
+"VAC"
+],
+"18110": [
+"VAC"
+],
+"19900": [
+"PunkBuster"
+],
+"21090": [
+"PunkBuster"
+],
+"21979": [
+"VAC"
+],
+"24840": [
+"PunkBuster"
+],
+"24860": [
+"PunkBuster"
+],
+"24960": [
+"PunkBuster"
+],
+"32770": [
+"Punkbuster"
+],
+"33900": [
+"BattlEye"
+],
+"34330": [
+"VAC"
+],
+"39000": [
+"VAC"
+],
+"42680": [
+"VAC"
+],
+"42700": [
+"Treyarch Anti-Cheat",
+"VAC",
+"PunkBuster"
+],
+"42910": [
+"VAC"
+],
+"45500": [
+"VAC"
+],
+"47790": [
+"PunkBuster"
+],
+"48190": [
+"PunkBuster"
+],
+"55100": [
+"VAC"
+],
+"55110": [
+"VAC"
+],
+"58610": [
+"VAC"
+],
+"61700": [
+"VAC"
+],
+"61730": [
+"VAC"
+],
+"63000": [
+"VAC"
+],
+"63209": [
+"VAC"
+],
+"63950": [
+"VAC"
+],
+"65800": [
+"VAC"
+],
+"70000": [
+"VAC"
+],
+"102700": [
+"XIGNCODE3"
+],
+"104900": [
+"VAC"
+],
+"107410": [
+"BattlEye"
+],
+"113400": [
+"SARD"
+],
+"201070": [
+"VAC"
+],
+"201870": [
+"PunkBuster"
+],
+"202970": [
+"VAC",
+"Treyarch Anti-Cheat"
+],
+"203290": [
+"PunkBuster"
+],
+"204300": [
+"VAC"
+],
+"208090": [
+"Valve Anti-Cheat"
+],
+"209160": [
+"VAC"
+],
+"209610": [
+"VAC"
+],
+"209650": [
+"VAC"
+],
+"209870": [
+"BattlEye"
+],
+"212160": [
+"Nexon Game Security"
+],
+"212200": [
+"AhnLab HackShield",
+"Nexon Game Security"
+],
+"212390": [
+"XIGNCODE3"
+],
+"212410": [
+"VAC"
+],
+"212630": [
+"PunkBuster"
+],
+"212740": [
+"XIGNCODE3"
+],
+"214360": [
+"VAC"
+],
+"215100": [
+"Easy Anti-Cheat",
+"SARD"
+],
+"215120": [
+"nProtect GameGuard"
+],
+"215830": [
+"XIGNCODE3"
+],
+"216150": [
+"Nexon Game Security"
+],
+"218230": [
+"BattlEye"
+],
+"219640": [
+"VAC"
+],
+"220240": [
+"PunkBuster"
+],
+"221040": [
+"VAC"
+],
+"221100": [
+"BattlEye",
+"VAC"
+],
+"222880": [
+"VAC",
+"BattlEye"
+],
+"223710": [
+"VAC"
+],
+"224260": [
+"VAC"
+],
+"225840": [
+"VAC"
+],
+"227100": [
+"VAC"
+],
+"227940": [
+"BattlEye"
+],
+"230410": [
+"Unknown (Custom)"
+],
+"231060": [
+"AhnLab HackShield"
+],
+"232090": [
+"VAC"
+],
+"236390": [
+"BattlEye"
+],
+"239660": [
+"XIGNCODE3"
+],
+"242050": [
+"PunkBuster"
+],
+"242720": [
+"X-Trap"
+],
+"243800": [
+"VAC"
+],
+"244630": [
+"VAC"
+],
+"251570": [
+"Easy Anti-Cheat"
+],
+"252490": [
+"Easy Anti-Cheat",
+"VAC"
+],
+"252950": [
+"Easy Anti-Cheat"
+],
+"253490": [
+"X-Trap",
+"nProtect GameGuard",
+"XIGNCODE3"
+],
+"253530": [
+"VAC"
+],
+"255220": [
+"VAC"
+],
+"260430": [
+"VAC"
+],
+"261550": [
+"BattlEye"
+],
+"266410": [
+"Easy Anti-Cheat"
+],
+"268420": [
+"Unknown (Custom)"
+],
+"269210": [
+"Easy Anti-Cheat"
+],
+"271590": [
+"BattlEye"
+],
+"273110": [
+"Nexon Game Security"
+],
+"273350": [
+"VAC"
+],
+"274940": [
+"VAC"
+],
+"282440": [
+"PunkBuster",
+"VAC"
+],
+"282800": [
+"VAC"
+],
+"290340": [
+"VAC"
+],
+"290790": [
+"VAC"
+],
+"291480": [
+"FairFight",
+"Mail.ru Anti-Cheat"
+],
+"291550": [
+"Easy Anti-Cheat"
+],
+"292000": [
+"Easy Anti-Cheat"
+],
+"292730": [
+"VAC"
+],
+"293220": [
+"VAC"
+],
+"299360": [
+"Easy Anti-Cheat",
+"VAC"
+],
+"299740": [
+"VAC",
+"Easy Anti-Cheat"
+],
+"301520": [
+"Easy Anti-Cheat"
+],
+"304030": [
+"Easy Anti-Cheat"
+],
+"304390": [
+"Easy Anti-Cheat"
+],
+"304430": [
+"VAC"
+],
+"304930": [
+"VAC",
+"BattlEye"
+],
+"307950": [
+"Easy Anti-Cheat"
+],
+"310560": [
+"VAC"
+],
+"311210": [
+"VAC",
+"Treyarch Anti-Cheat"
+],
+"312660": [
+"VAC"
+],
+"314430": [
+"Easy Anti-Cheat"
+],
+"315210": [
+"Easy Anti-Cheat"
+],
+"319730": [
+"X-Trap"
+],
+"321260": [
+"VAC"
+],
+"321360": [
+"VAC"
+],
+"322780": [
+"Easy Anti-Cheat"
+],
+"324810": [
+"VAC"
+],
+"327090": [
+"VAC"
+],
+"328060": [
+"X-Trap",
+"AhnLab HackShield",
+"nProtect GameGuard",
+"Easy Anti-Cheat"
+],
+"331810": [
+"Easy Anti-Cheat"
+],
+"333930": [
+"Easy Anti-Cheat"
+],
+"337410": [
+"XIGNCODE3"
+],
+"338540": [
+"nProtect GameGuard"
+],
+"339610": [
+"XIGNCODE3"
+],
+"342570": [
+"X-Trap"
+],
+"344760": [
+"Easy Anti-Cheat"
+],
+"346110": [
+"BattlEye",
+"VAC"
+],
+"346330": [
+"VAC"
+],
+"349720": [
+"XIGNCODE3"
+],
+"350280": [
+"Nexon Game Security"
+],
+"350700": [
+"nProtect GameGuard"
+],
+"355840": [
+"BattlEye"
+],
+"356330": [
+"XIGNCODE3"
+],
+"357500": [
+"nProtect GameGuard"
+],
+"359550": [
+"FairFight",
+"BattlEye",
+"R6 ShieldGuard"
+],
+"360760": [
+"XIGNCODE3"
+],
+"360940": [
+"VAC"
+],
+"361800": [
+"XIGNCODE3"
+],
+"363680": [
+"VAC"
+],
+"365590": [
+"FairFight"
+],
+"369200": [
+"XIGNCODE3"
+],
+"372000": [
+"VAC",
+"Nexon Game Security"
+],
+"374280": [
+"Saberclaw"
+],
+"375230": [
+"Easy Anti-Cheat"
+],
+"376210": [
+"BattlEye"
+],
+"377140": [
+"Easy Anti-Cheat"
+],
+"378860": [
+"Easy Anti-Cheat"
+],
+"381210": [
+"Easy Anti-Cheat"
+],
+"381990": [
+"Easy Anti-Cheat"
+],
+"383120": [
+"Easy Anti-Cheat"
+],
+"384030": [
+"AhnLab HackShield"
+],
+"386180": [
+"Easy Anti-Cheat"
+],
+"386360": [
+"Easy Anti-Cheat"
+],
+"389430": [
+"X-Trap",
+"PunkBuster",
+"XIGNCODE3"
+],
+"390090": [
+"nProtect GameGuard"
+],
+"390100": [
+"nProtect GameGuard"
+],
+"390340": [
+"Unknown (Custom)"
+],
+"393380": [
+"Easy Anti-Cheat",
+"VAC"
+],
+"393420": [
+"Easy Anti-Cheat"
+],
+"394510": [
+"VAC"
+],
+"394690": [
+"VAC"
+],
+"407530": [
+"BattlEye"
+],
+"418460": [
+"Easy Anti-Cheat"
+],
+"419520": [
+"Easy Anti-Cheat"
+],
+"421650": [
+"VAC"
+],
+"436520": [
+"VAC",
+"BattlEye"
+],
+"437220": [
+"Easy Anti-Cheat"
+],
+"438100": [
+"Easy Anti-Cheat"
+],
+"438740": [
+"Easy Anti-Cheat"
+],
+"439370": [
+"Easy Anti-Cheat"
+],
+"440900": [
+"BattlEye"
+],
+"442080": [
+"nProtect GameGuard"
+],
+"444090": [
+"Easy Anti-Cheat"
+],
+"445220": [
+"VAC"
+],
+"447040": [
+"Easy Anti-Cheat"
+],
+"447820": [
+"VAC",
+"BattlEye"
+],
+"451130": [
+"VAC"
+],
+"454350": [
+"Easy Anti-Cheat"
+],
+"454650": [
+"Easy Anti-Cheat"
+],
+"454910": [
+"XIGNCODE3"
+],
+"459160": [
+"Mail.ru Anti-Cheat"
+],
+"466240": [
+"Easy Anti-Cheat"
+],
+"471710": [
+"Easy Anti-Cheat"
+],
+"473690": [
+"Easy Anti-Cheat"
+],
+"475100": [
+"X-Trap"
+],
+"476600": [
+"VAC"
+],
+"480490": [
+"PunkBuster"
+],
+"489940": [
+"Easy Anti-Cheat",
+"FACEIT"
+],
+"495910": [
+"AhnLab HackShield",
+"XIGNCODE3",
+"Nexon Game Security"
+],
+"496240": [
+"Easy Anti-Cheat"
+],
+"499470": [
+"Easy Anti-Cheat"
+],
+"505460": [
+"VAC"
+],
+"513710": [
+"Easy Anti-Cheat"
+],
+"518150": [
+"Easy Anti-Cheat"
+],
+"518660": [
+"XIGNCODE3"
+],
+"519190": [
+"Easy Anti-Cheat"
+],
+"520530": [
+"Easy Anti-Cheat"
+],
+"528010": [
+"XIGNCODE3",
+"UNCHEATER"
+],
+"536950": [
+"X-Trap",
+"nProtect GameGuard"
+],
+"537180": [
+"XIGNCODE3"
+],
+"542590": [
+"XIGNCODE3"
+],
+"544920": [
+"Easy Anti-Cheat"
+],
+"547860": [
+"Easy Anti-Cheat"
+],
+"548290": [
+"nProtect GameGuard"
+],
+"550470": [
+"X-Trap",
+"nProtect GameGuard"
+],
+"550650": [
+"BattlEye",
+"nProtect GameGuard"
+],
+"550900": [
+"X-Trap",
+"nProtect GameGuard"
+],
+"552500": [
+"Easy Anti-Cheat"
+],
+"552520": [
+"Easy Anti-Cheat"
+],
+"553850": [
+"nProtect GameGuard"
+],
+"555160": [
+"Easy Anti-Cheat"
+],
+"555440": [
+"BattlEye"
+],
+"555570": [
+"Fredaikis Anti-Cheat"
+],
+"556440": [
+"Easy Anti-Cheat"
+],
+"559650": [
+"VAC"
+],
+"560380": [
+"Nexon Game Security"
+],
+"569530": [
+"Easy Anti-Cheat"
+],
+"573100": [
+"Easy Anti-Cheat"
+],
+"578080": [
+"Zakynthos",
+"BattlEye",
+"UNCHEATER"
+],
+"581320": [
+"Easy Anti-Cheat"
+],
+"582660": [
+"XIGNCODE3"
+],
+"591530": [
+"XIGNCODE3"
+],
+"593600": [
+"BattlEye"
+],
+"594650": [
+"Easy Anti-Cheat"
+],
+"594770": [
+"Easy Anti-Cheat"
+],
+"610940": [
+"nProtect GameGuard"
+],
+"611360": [
+"Easy Anti-Cheat"
+],
+"611500": [
+"Unknown (Custom)"
+],
+"619080": [
+"BattlEye"
+],
+"622170": [
+"Easy Anti-Cheat"
+],
+"624910": [
+"XIGNCODE3"
+],
+"625340": [
+"Easy Anti-Cheat"
+],
+"626690": [
+"Easy Anti-Cheat"
+],
+"629540": [
+"VAC"
+],
+"629760": [
+"VAC"
+],
+"630700": [
+"Easy Anti-Cheat"
+],
+"633230": [
+"Easy Anti-Cheat"
+],
+"644290": [
+"Easy Anti-Cheat"
+],
+"646910": [
+"BattlEye"
+],
+"647590": [
+"Easy Anti-Cheat"
+],
+"653120": [
+"Easy Anti-Cheat"
+],
+"655740": [
+"VAC"
+],
+"656240": [
+"Easy Anti-Cheat"
+],
+"658510": [
+"nProtect GameGuard"
+],
+"660330": [
+"Easy Anti-Cheat"
+],
+"662320": [
+"XIGNCODE3"
+],
+"671860": [
+"Easy Anti-Cheat",
+"FACEIT"
+],
+"672890": [
+"Easy Anti-Cheat"
+],
+"674020": [
+"Easy Anti-Cheat"
+],
+"677620": [
+"EQU8"
+],
+"678950": [
+"Easy Anti-Cheat"
+],
+"681660": [
+"BattlEye",
+"XIGNCODE3"
+],
+"686810": [
+"Easy Anti-Cheat"
+],
+"689570": [
+"Easy Anti-Cheat"
+],
+"696170": [
+"VAC"
+],
+"700030": [
+"Easy Anti-Cheat"
+],
+"700330": [
+"VAC"
+],
+"707010": [
+"Easy Anti-Cheat",
+"VAC"
+],
+"714010": [
+"EQU8"
+],
+"714080": [
+"Easy Anti-Cheat"
+],
+"715400": [
+"Easy Anti-Cheat"
+],
+"719890": [
+"Easy Anti-Cheat"
+],
+"728540": [
+"BattlEye"
+],
+"731620": [
+"EQU8"
+],
+"736220": [
+"Easy Anti-Cheat"
+],
+"738530": [
+"Easy Anti-Cheat"
+],
+"739630": [
+"GuardingPearSoftware's Anti Cheat Pro"
+],
+"747610": [
+"BattlEye"
+],
+"747920": [
+"X-Trap",
+"XIGNCODE3"
+],
+"747970": [
+"XIGNCODE3"
+],
+"751240": [
+"Easy Anti-Cheat"
+],
+"753650": [
+"Easy Anti-Cheat"
+],
+"755790": [
+"TenProtect"
+],
+"760160": [
+"Easy Anti-Cheat",
+"Anti-Cheat Expert"
+],
+"761890": [
+"Easy Anti-Cheat",
+"BattlEye"
+],
+"763420": [
+"Easy Anti-Cheat"
+],
+"764920": [
+"BattlEye"
+],
+"767560": [
+"Mail.ru Anti-Cheat"
+],
+"790650": [
+"XIGNCODE3"
+],
+"798510": [
+"Easy Anti-Cheat"
+],
+"804810": [
+"Easy Anti-Cheat"
+],
+"805110": [
+"Easy Anti-Cheat"
+],
+"813820": [
+"Easy Anti-Cheat"
+],
+"815940": [
+"BattlEye"
+],
+"816020": [
+"Easy Anti-Cheat"
+],
+"819500": [
+"Easy Anti-Cheat"
+],
+"820520": [
+"Easy Anti-Cheat"
+],
+"823130": [
+"Easy Anti-Cheat"
+],
+"834910": [
+"VAC",
+"BattlEye"
+],
+"835570": [
+"Mail.ru Anti-Cheat",
+"MY.GAMES Anti-Cheat"
+],
+"835860": [
+"Easy Anti-Cheat"
+],
+"838330": [
+"nProtect GameGuard"
+],
+"840800": [
+"BattlEye"
+],
+"843380": [
+"Unknown (Custom)"
+],
+"844870": [
+"nProtect GameGuard"
+],
+"867400": [
+"Easy Anti-Cheat"
+],
+"869480": [
+"VAC"
+],
+"871120": [
+"XIGNCODE3"
+],
+"872200": [
+"Easy Anti-Cheat"
+],
+"874240": [
+"nProtect GameGuard"
+],
+"876460": [
+"Easy Anti-Cheat"
+],
+"880850": [
+"AhnLab HackShield",
+"PunkBuster",
+"Easy Anti-Cheat"
+],
+"883120": [
+"Easy Anti-Cheat"
+],
+"884660": [
+"Easy Anti-Cheat"
+],
+"886250": [
+"Easy Anti-Cheat"
+],
+"889750": [
+"Easy Anti-Cheat"
+],
+"890400": [
+"nProtect GameGuard"
+],
+"895400": [
+"Easy Anti-Cheat",
+"BattlEye"
+],
+"903950": [
+"Easy Anti-Cheat"
+],
+"907630": [
+"Easy Anti-Cheat"
+],
+"910490": [
+"SCUE4"
+],
+"912630": [
+"VAC"
+],
+"915810": [
+"Easy Anti-Cheat"
+],
+"918570": [
+"Easy Anti-Cheat"
+],
+"921940": [
+"XIGNCODE3",
+"nProtect GameGuard"
+],
+"922620": [
+"Easy Anti-Cheat"
+],
+"924970": [
+"Easy Anti-Cheat"
+],
+"927130": [
+"Nexon Game Security"
+],
+"927350": [
+"Easy Anti-Cheat"
+],
+"939510": [
+"Easy Anti-Cheat"
+],
+"949690": [
+"nProtect GameGuard"
+],
+"950180": [
+"Easy Anti-Cheat"
+],
+"952070": [
+"Denuvo Anti-Cheat"
+],
+"960170": [
+"XIGNCODE3"
+],
+"961200": [
+"Unknown (Custom)"
+],
+"971700": [
+"Easy Anti-Cheat"
+],
+"973580": [
+"Easy Anti-Cheat"
+],
+"976730": [
+"Easy Anti-Cheat"
+],
+"985810": [
+"X-Trap",
+"nProtect GameGuard"
+],
+"991560": [
+"Easy Anti-Cheat"
+],
+"993870": [
+"Easy Anti-Cheat"
+],
+"994560": [
+"TenProtect"
+],
+"1008580": [
+"Easy Anti-Cheat"
+],
+"1009290": [
+"Easy Anti-Cheat"
+],
+"1010270": [
+"Fredaikis Anti-Cheat"
+],
+"1011810": [
+"XIGNCODE3"
+],
+"1024890": [
+"Easy Anti-Cheat"
+],
+"1025560": [
+"Easy Anti-Cheat"
+],
+"1029690": [
+"Easy Anti-Cheat"
+],
+"1046930": [
+"VAC"
+],
+"1054690": [
+"Easy Anti-Cheat"
+],
+"1056640": [
+"XIGNCODE3"
+],
+"1057240": [
+"Easy Anti-Cheat"
+],
+"1058650": [
+"Easy Anti-Cheat"
+],
+"1085660": [
+"BattlEye"
+],
+"1088090": [
+"Easy Anti-Cheat"
+],
+"1093170": [
+"Easy Anti-Cheat"
+],
+"1094710": [
+"nProtect GameGuard"
+],
+"1097150": [
+"Easy Anti-Cheat"
+],
+"1097840": [
+"Easy Anti-Cheat"
+],
+"1106750": [
+"Easy Anti-Cheat"
+],
+"1121710": [
+"Easy Anti-Cheat"
+],
+"1123160": [
+"Easy Anti-Cheat"
+],
+"1130700": [
+"XIGNCODE3"
+],
+"1133060": [
+"Easy Anti-Cheat"
+],
+"1133430": [
+"Easy Anti-Cheat",
+"MY.GAMES Anti-Cheat"
+],
+"1147660": [
+"Easy Anti-Cheat"
+],
+"1151340": [
+"Unknown (Custom)"
+],
+"1153700": [
+"XIGNCODE3"
+],
+"1158940": [
+"Easy Anti-Cheat"
+],
+"1163550": [
+"Easy Anti-Cheat"
+],
+"1171690": [
+"Easy Anti-Cheat"
+],
+"1172470": [
+"Easy Anti-Cheat",
+"Hyperion"
+],
+"1172620": [
+"Easy Anti-Cheat"
+],
+"1172710": [
+"BattlEye"
+],
+"1175210": [
+"XIGNCODE3"
+],
+"1180380": [
+"Easy Anti-Cheat"
+],
+"1183940": [
+"Easy Anti-Cheat"
+],
+"1184140": [
+"Nexon Game Security"
+],
+"1184780": [
+"nProtect GameGuard"
+],
+"1185560": [
+"XIGNCODE3"
+],
+"1189800": [
+"Easy Anti-Cheat"
+],
+"1190340": [
+"BattlEye"
+],
+"1194810": [
+"Easy Anti-Cheat"
+],
+"1195460": [
+"Easy Anti-Cheat"
+],
+"1203220": [
+"NEAC Protect"
+],
+"1204040": [
+"Easy Anti-Cheat",
+"AnyBrain"
+],
+"1206370": [
+"Easy Anti-Cheat"
+],
+"1217060": [
+"Unknown (Custom)"
+],
+"1218740": [
+"nProtect GameGuard",
+"XIGNCODE3"
+],
+"1219160": [
+"X-Trap"
+],
+"1222730": [
+"Easy Anti-Cheat"
+],
+"1226470": [
+"nProtect GameGuard",
+"XIGNCODE3",
+"Easy Anti-Cheat"
+],
+"1227800": [
+"Easy Anti-Cheat"
+],
+"1233410": [
+"VAC"
+],
+"1237950": [
+"FairFight"
+],
+"1237970": [
+"FairFight"
+],
+"1237980": [
+"FairFight"
+],
+"1238810": [
+"FairFight",
+"EA anticheat"
+],
+"1238820": [
+"PunkBuster"
+],
+"1238840": [
+"FairFight",
+"EA anticheat"
+],
+"1238860": [
+"PunkBuster",
+"FairFight"
+],
+"1240290": [
+"Fredaikis Anti-Cheat"
+],
+"1240440": [
+"Arbiter",
+"Easy Anti-Cheat"
+],
+"1241100": [
+"Easy Anti-Cheat"
+],
+"1245480": [
+"Easy Anti-Cheat"
+],
+"1245620": [
+"Easy Anti-Cheat"
+],
+"1249970": [
+"SARD"
+],
+"1252600": [
+"Crackproof",
+"WFSDrv"
+],
+"1254120": [
+"Easy Anti-Cheat"
+],
+"1262240": [
+"EA anticheat"
+],
+"1263550": [
+"BattlEye",
+"nProtect GameGuard"
+],
+"1268750": [
+"Easy Anti-Cheat"
+],
+"1277530": [
+"Cheat Blocker"
+],
+"1280770": [
+"Enforcer"
+],
+"1282270": [
+"Anti-Cheat Expert"
+],
+"1286320": [
+"Easy Anti-Cheat"
+],
+"1293660": [
+"Easy Anti-Cheat"
+],
+"1301210": [
+"Easy Anti-Cheat"
+],
+"1313230": [
+"Easy Anti-Cheat"
+],
+"1342630": [
+"nProtect GameGuard"
+],
+"1352080": [
+"nProtect GameGuard"
+],
+"1354980": [
+"Easy Anti-Cheat"
+],
+"1359090": [
+"Denuvo Anti-Cheat"
+],
+"1361210": [
+"Easy Anti-Cheat"
+],
+"1364020": [
+"Anti-Cheat Expert"
+],
+"1367080": [
+"Easy Anti-Cheat"
+],
+"1371580": [
+"Easy Anti-Cheat"
+],
+"1372110": [
+"Easy Anti-Cheat"
+],
+"1377380": [
+"Easy Anti-Cheat"
+],
+"1377580": [
+"nProtect GameGuard"
+],
+"1379750": [
+"XIGNCODE3"
+],
+"1383550": [
+"BattlEye"
+],
+"1399780": [
+"Easy Anti-Cheat"
+],
+"1401240": [
+"Easy Anti-Cheat"
+],
+"1407200": [
+"Unknown (Custom)"
+],
+"1419640": [
+"Easy Anti-Cheat"
+],
+"1422450": [
+"VAC"
+],
+"1426440": [
+"XIGNCODE3"
+],
+"1433140": [
+"Easy Anti-Cheat"
+],
+"1442910": [
+"Easy Anti-Cheat"
+],
+"1454890": [
+"FairFight"
+],
+"1464970": [
+"VAC",
+"Easy Anti-Cheat"
+],
+"1469060": [
+"Easy Anti-Cheat"
+],
+"1477590": [
+"XIGNCODE3"
+],
+"1477730": [
+"nProtect GameGuard"
+],
+"1491000": [
+"MY.GAMES Anti-Cheat"
+],
+"1504620": [
+"Easy Anti-Cheat"
+],
+"1517290": [
+"EA anticheat"
+],
+"1524370": [
+"XIGNCODE3"
+],
+"1549250": [
+"nProtect GameGuard"
+],
+"1551810": [
+"Easy Anti-Cheat"
+],
+"1556100": [
+"Easy Anti-Cheat"
+],
+"1562450": [
+"Easy Anti-Cheat"
+],
+"1563940": [
+"nProtect GameGuard"
+],
+"1566690": [
+"SCUE4"
+],
+"1566880": [
+"Easy Anti-Cheat"
+],
+"1568590": [
+"Easy Anti-Cheat"
+],
+"1574360": [
+"nProtect GameGuard"
+],
+"1575680": [
+"Easy Anti-Cheat"
+],
+"1587100": [
+"Easy Anti-Cheat"
+],
+"1599340": [
+"Easy Anti-Cheat",
+"AnyBrain"
+],
+"1600360": [
+"BattlEye"
+],
+"1604030": [
+"Valve Anti-Cheat"
+],
+"1607250": [
+"Easy Anti-Cheat"
+],
+"1608220": [
+"nProtect GameGuard"
+],
+"1618710": [
+"Easy Anti-Cheat"
+],
+"1635450": [
+"Easy Anti-Cheat"
+],
+"1648190": [
+"Easy Anti-Cheat"
+],
+"1657090": [
+"Easy Anti-Cheat"
+],
+"1658740": [
+"XIGNCODE3"
+],
+"1671200": [
+"Anti-Cheat Expert"
+],
+"1687760": [
+"nProtect GameGuard"
+],
+"1688720": [
+"XIGNCODE3"
+],
+"1691340": [
+"Easy Anti-Cheat"
+],
+"1692070": [
+"XIGNCODE3"
+],
+"1692200": [
+"Easy Anti-Cheat"
+],
+"1695900": [
+"XIGNCODE3"
+],
+"1722080": [
+"Proxima Game Anti Cheat",
+"Anti-Cheat Expert"
+],
+"1724660": [
+"Easy Anti-Cheat"
+],
+"1725420": [
+"Easy Anti-Cheat"
+],
+"1743770": [
+"BattlEye"
+],
+"1759220": [
+"Easy Anti-Cheat"
+],
+"1760250": [
+"Easy Anti-Cheat"
+],
+"1765520": [
+"Easy Anti-Cheat"
+],
+"1769930": [
+"Easy Anti-Cheat"
+],
+"1785150": [
+"Easy Anti-Cheat"
+],
+"1789480": [
+"Easy Anti-Cheat",
+"Denuvo Anti-Cheat"
+],
+"1790600": [
+"Easy Anti-Cheat"
+],
+"1797880": [
+"NetEase Anti-Cheat Expert"
+],
+"1799530": [
+"Easy Anti-Cheat"
+],
+"1802710": [
+"VAC"
+],
+"1803110": [
+"Easy Anti-Cheat"
+],
+"1808500": [
+"Easy Anti-Cheat"
+],
+"1811260": [
+"EA anticheat"
+],
+"1815230": [
+"Easy Anti-Cheat"
+],
+"1816670": [
+"Easy Anti-Cheat"
+],
+"1818750": [
+"Easy Anti-Cheat"
+],
+"1826980": [
+"XIGNCODE3"
+],
+"1827180": [
+"XIGNCODE3"
+],
+"1849250": [
+"EA anticheat"
+],
+"1858630": [
+"Easy Anti-Cheat"
+],
+"1863390": [
+"nProtect GameGuard"
+],
+"1867420": [
+"Easy Anti-Cheat"
+],
+"1872760": [
+"BattlEye"
+],
+"1873030": [
+"PunkBuster"
+],
+"1874880": [
+"BattlEye"
+],
+"1877600": [
+"Easy Anti-Cheat"
+],
+"1881700": [
+"Anti-Cheat Expert"
+],
+"1888160": [
+"Easy Anti-Cheat"
+],
+"1903270": [
+"Easy Anti-Cheat"
+],
+"1908530": [
+"Easy Anti-Cheat"
+],
+"1908720": [
+"VAC"
+],
+"1913730": [
+"Anti-Cheat Expert"
+],
+"1922010": [
+"Easy Anti-Cheat"
+],
+"1924490": [
+"Easy Anti-Cheat"
+],
+"1928420": [
+"NetEase Yidun"
+],
+"1938090": [
+"RICOCHET"
+],
+"1940990": [
+"Easy Anti-Cheat"
+],
+"1955960": [
+"MY.GAMES Anti-Cheat"
+],
+"1961460": [
+"Easy Anti-Cheat"
+],
+"1962663": [
+"RICOCHET"
+],
+"1969870": [
+"Anti-Cheat Expert"
+],
+"1973710": [
+"Anti-Cheat Expert",
+"Crackproof",
+"WFSDrv"
+],
+"1979310": [
+"BattlEye",
+"Nexon Game Security"
+],
+"1985810": [
+"Treyarch Anti-Cheat"
+],
+"1985820": [
+"RICOCHET"
+],
+"1991140": [
+"Easy Anti-Cheat"
+],
+"1995520": [
+"Easy Anti-Cheat"
+],
+"2000270": [
+"Easy Anti-Cheat"
+],
+"2012510": [
+"Easy Anti-Cheat"
+],
+"2016590": [
+"IronShield",
+"Tavern"
+],
+"2022330": [
+"Easy Anti-Cheat"
+],
+"2051120": [
+"Easy Anti-Cheat"
+],
+"2051620": [
+"Easy Anti-Cheat",
+"BattlEye"
+],
+"2064650": [
+"KSophon"
+],
+"2064870": [
+"Easy Anti-Cheat"
+],
+"2073620": [
+"Anti-Cheat Expert"
+],
+"2073850": [
+"Easy Anti-Cheat",
+"Denuvo Anti-Cheat",
+"AnyBrain"
+],
+"2073930": [
+"Easy Anti-Cheat"
+],
+"2074920": [
+"Nexon Game Security",
+"Easy Anti-Cheat"
+],
+"2077110": [
+"Easy Anti-Cheat"
+],
+"2078450": [
+"Easy Anti-Cheat"
+],
+"2083800": [
+"Easy Anti-Cheat"
+],
+"2087030": [
+"Easy Anti-Cheat"
+],
+"2088180": [
+"XIGNCODE3"
+],
+"2091110": [
+"Easy Anti-Cheat"
+],
+"2107670": [
+"Nexon Game Security"
+],
+"2119490": [
+"Easy Anti-Cheat"
+],
+"2131860": [
+"NEAC Protect",
+"NetEase Anti-Cheat Expert"
+],
+"2137090": [
+"GuardenAC"
+],
+"2139090": [
+"Easy Anti-Cheat"
+],
+"2139460": [
+"NEAC Protect"
+],
+"2140330": [
+"EA anticheat"
+],
+"2152790": [
+"Easy Anti-Cheat"
+],
+"2167580": [
+"nProtect GameGuard"
+],
+"2170050": [
+"XIGNCODE3"
+],
+"2170420": [
+"Easy Anti-Cheat"
+],
+"2175780": [
+"Easy Anti-Cheat"
+],
+"2176770": [
+"SARD"
+],
+"2203070": [
+"Proxima Game Anti Cheat"
+],
+"2208530": [
+"XIGNCODE3"
+],
+"2215430": [
+"PlayStation Overlay"
+],
+"2221490": [
+"Easy Anti-Cheat"
+],
+"2231380": [
+"BattlEye"
+],
+"2247220": [
+"Easy Anti-Cheat"
+],
+"2257910": [
+"Easy Anti-Cheat"
+],
+"2258870": [
+"XIGNCODE3"
+],
+"2279730": [
+"XIGNCODE3"
+],
+"2285150": [
+"Anti-Cheat Expert",
+"Easy Anti-Cheat"
+],
+"2287920": [
+"Easy Anti-Cheat"
+],
+"2290180": [
+"BattlEye"
+],
+"2294660": [
+"XIGNCODE3"
+],
+"2302770": [
+"BattlEye"
+],
+"2304660": [
+"Easy Anti-Cheat"
+],
+"2340400": [
+"nProtect GameGuard"
+],
+"2344320": [
+"Easy Anti-Cheat"
+],
+"2344520": [
+"Warden"
+],
+"2350280": [
+"Easy Anti-Cheat"
+],
+"2353050": [
+"Easy Anti-Cheat"
+],
+"2356310": [
+"XIGNCODE3"
+],
+"2357570": [
+"Warden"
+],
+"2359600": [
+"Anti-Cheat Expert"
+],
+"2371630": [
+"XIGNCODE3"
+],
+"2373990": [
+"XIGNCODE3"
+],
+"2379390": [
+"Denuvo Anti-Cheat"
+],
+"2393590": [
+"Easy Anti-Cheat"
+],
+"2394590": [
+"BattlEye"
+],
+"2399830": [
+"BattlEye"
+],
+"2411280": [
+"Easy Anti-Cheat"
+],
+"2429640": [
+"Easy Anti-Cheat"
+],
+"2437170": [
+"Easy Anti-Cheat"
+],
+"2445510": [
+"Easy Anti-Cheat"
+],
+"2448970": [
+"Anti-Cheat Expert"
+],
+"2450450": [
+"Easy Anti-Cheat"
+],
+"2452280": [
+"Anti-Cheat Expert",
+"Seasun Protect"
+],
+"2468730": [
+"nProtect GameGuard"
+],
+"2479810": [
+"Easy Anti-Cheat",
+"AnyBrain"
+],
+"2484250": [
+"Anti-Cheat Expert"
+],
+"2488620": [
+"EA anticheat"
+],
+"2552340": [
+"nProtect GameGuard"
+],
+"2562000": [
+"BattlEye"
+],
+"2581700": [
+"Easy Anti-Cheat"
+],
+"2582960": [
+"Nexon Game Security"
+],
+"2590150": [
+"Easy Anti-Cheat"
+],
+"2622380": [
+"Easy Anti-Cheat"
+],
+"2641470": [
+"BattlEye"
+],
+"2668080": [
+"Seasun Protect"
+],
+"2669320": [
+"EA anticheat"
+],
+"2682580": [
+"Easy Anti-Cheat"
+],
+"2690190": [
+"VAC"
+],
+"2698870": [
+"PlayStation Overlay"
+],
+"2698940": [
+"BattlEye"
+],
+"2705130": [
+"Easy Anti-Cheat",
+"AnyBrain"
+],
+"2730410": [
+"Easy Anti-Cheat"
+],
+"2767030": [
+"NetEase Game Security"
+],
+"2790930": [
+"Easy Anti-Cheat"
+],
+"2799860": [
+"Easy Anti-Cheat"
+],
+"2803360": [
+"Easy Anti-Cheat"
+],
+"2805060": [
+"Easy Anti-Cheat"
+],
+"2807960": [
+"EA anticheat"
+],
+"2818260": [
+"Easy Anti-Cheat"
+],
+"2827230": [
+"Easy Anti-Cheat"
+],
+"2853730": [
+"BattlEye"
+],
+"2854480": [
+"Easy Anti-Cheat"
+],
+"2878600": [
+"Easy Anti-Cheat"
+],
+"2878980": [
+"Easy Anti-Cheat"
+],
+"2918300": [
+"RedKard"
+],
+"2933620": [
+"Treyarch Anti-Cheat",
+"RICOCHET"
+],
+"2939830": [
+"Easy Anti-Cheat"
+],
+"2943650": [
+"NEAC Protect"
+],
+"2951690": [
+"Uncheater"
+],
+"2963870": [
+"Anti-Cheat Expert"
+],
+"3004100": [
+"Easy Anti-Cheat"
+],
+"3065800": [
+"BattlEye"
+],
+"3077390": [
+"Easy Anti-Cheat"
+],
+"3092660": [
+"Anti-Cheat Expert"
+],
+"3126180": [
+"Anti-Cheat Expert"
+],
+"3126860": [
+"Easy Anti-Cheat"
+],
+"3218230": [
+"XIGNCODE3"
+],
+"3224770": [
+"CrackProof"
+],
+"3230400": [
+"EA anticheat"
+],
+"3513350": [
+"Anti-Cheat Expert"
+],
+"3557620": [
+"Nexon Game Security"
+],
+"3606480": [
+"Ricochet"
+],
+"3616890": [
+"Anti-Cheat Solution"
+],
+"3659280": [
+"Easy Anti-Cheat"
+]
+}
+}

@@ -42,6 +42,19 @@ def test_cancelled_scan_keeps_what_was_found(make_game, tmp_path, monkeypatch):
 
 def test_game_from_a_scan_hit(make_game, tmp_path):
     lib = library(make_game, tmp_path, ["A"])
+    make_game({"BattlEye/x": b""}, name="A")
     game = scan_for_steam_apis([lib])[0].to_game()
     assert (game.name, game.appid, game.exe_confirmed) == ("A Full", "1", False)
     assert game.exe_path.endswith("Game.exe")
+    assert game.anticheat == ["BattlEye"]
+    loaded = core.AppState.from_dict(core.AppState(games=[game]).to_dict()).games[0]
+    assert loaded == game
+
+
+def test_locating_a_manually_added_game_fills_in_the_same_details(make_game, tmp_path):
+    library(make_game, tmp_path, ["A"])
+    root = make_game({"BattlEye/x": b"", "winmm.dll": SMOKE[X64]}, name="A")
+    game = core.Game(path=str(root / "steam_api64.dll"))
+    core.locate_game_files(game)
+    assert (game.appid, game.anticheat) == ("1", ["BattlEye"])
+    assert (game.exe_path, game.hook_path) == (str(root / "Game.exe"), str(root / "winmm.dll"))

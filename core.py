@@ -100,6 +100,8 @@ class Game:
     hook_path: str = ""
     # Hash of the SmokeAPI.config.json we last wrote, to tell it from an edited one.
     config_sha256: str = ""
+    # Anti-cheat names recognised from files in the game folder.
+    anticheat: list[str] = field(default_factory=list)
 
     @property
     def dll_path(self) -> Path:
@@ -120,8 +122,6 @@ class Game:
             self.arch = detect_pe_arch(self.backup_path)
         if not self.name:
             self.name = detect_game_name(self.dll_path)
-        if not self.appid:
-            self.appid = detect_appid_for_dll(self.dll_path) or ""
         hooks = find_hook_installs(self)
         self.hook_path = str(hooks[0]) if hooks else ""
 
@@ -338,8 +338,9 @@ def find_hook_installs(game: Game) -> list[Path]:
 
 
 def locate_game_files(game: Game, files: GameFiles | None = None) -> GameFiles:
-    """Find the game's .exe and any installed hook. Walks the whole game folder
-    unless `files` is given, so don't call this on the UI thread.
+    """Fill in everything that can be learned from the game's folder: .exe,
+    installed hook, anti-cheat and app ID. Walks the whole folder unless
+    `files` is given, so don't call this on the UI thread.
     """
     root = game_root_for(game.dll_path)
     if files is None:
@@ -352,6 +353,8 @@ def locate_game_files(game: Game, files: GameFiles | None = None) -> GameFiles:
             game.exe_path = ""
     hooks = find_hook_installs(game) or files.hook_dlls
     game.hook_path = str(hooks[0]) if hooks else ""
+    game.anticheat = sorted(files.anticheat)
+    game.appid = game.appid or detect_appid_for_dll(game.dll_path) or ""
     return files
 
 
@@ -522,13 +525,13 @@ def _undo(action, argument) -> None:
         pass  # the caller already reports the original error
 
 
-def _locate_hooks(game: Game, *, need_exe: bool) -> list[Path]:
+def _locate_hooks(game: Game, *, need_exe: bool, files: GameFiles | None = None) -> list[Path]:
     """Every hook DLL to clean up. Walks the game folder only when needed."""
     known = game.exe_confirmed or (not need_exe and (game.exe_path or game.hook_path))
     # Look before locating too: that can change exe_path to a better guess.
     hooks = find_hook_installs(game)
     if not known:
-        hooks += locate_game_files(game).hook_dlls + find_hook_installs(game)
+        hooks += locate_game_files(game, files).hook_dlls + find_hook_installs(game)
     return list(dict.fromkeys(hooks))
 
 
@@ -548,18 +551,19 @@ def patch_game(
     method: str = METHOD_PROXY,
     deploy_config: bool = False,
     hook_dll_name: str | None = None,
+    files: GameFiles | None = None,
 ) -> None:
     """Install SmokeAPI in `method` mode and remove it from the other mode.
 
     The new install goes in before the old one comes out, and is undone if
     that fails, so a game never loses a working patch. `hook_dll_name=None`
-    picks a name automatically.
+    picks a name automatically. Pass `files` to reuse an earlier walk.
     """
     if method not in (METHOD_PROXY, METHOD_HOOK):
         raise PatchError(f"Unknown patch method: {method}")
 
     new_config = render_config() if deploy_config else None
-    old_hooks = _locate_hooks(game, need_exe=method == METHOD_HOOK)
+    old_hooks = _locate_hooks(game, need_exe=method == METHOD_HOOK, files=files)
     folders = list(dict.fromkeys([game.folder] + [hook.parent for hook in old_hooks]))
 
     if method == METHOD_PROXY:
@@ -789,7 +793,8 @@ class ScanHit:
 
     def to_game(self) -> Game:
         return Game(path=str(self.dll), name=self.name, appid=self.appid,
-                    exe_path=self.exe_path, hook_path=self.hook_path)
+                    exe_path=self.exe_path, hook_path=self.hook_path,
+                    anticheat=sorted(self.anticheat))
 
 
 def scan_for_steam_apis(
@@ -861,6 +866,8 @@ def _game_from_dict(raw) -> Game | None:
         exe_confirmed=raw.get("exe_confirmed") is True,
         hook_path=_text(raw, "hook_path") or _v11_hook_path(raw),
         config_sha256=_text(raw, "config_sha256"),
+        anticheat=[n for n in raw["anticheat"] if isinstance(n, str)]
+        if isinstance(raw.get("anticheat"), list) else [],
     )
 
 
