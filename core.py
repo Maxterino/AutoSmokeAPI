@@ -12,6 +12,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import Iterable
 
+from game_files import HOOK_VALID_NAMES, walk_game
 from pe import (
     ARCH_32,
     ARCH_64,
@@ -45,10 +46,7 @@ STATUS_FOREIGN = "foreign"  # someone else's DLL sits on top of a backup
 METHOD_PROXY = "proxy"
 METHOD_HOOK = "hook"
 
-# Self-Hook drops SmokeAPI under one of these Windows system-DLL names next to
-# the game's main .exe; version.dll has the broadest game compatibility.
 HOOK_DEFAULT_NAME = "version.dll"
-HOOK_VALID_NAMES = ("version.dll", "winhttp.dll", "winmm.dll")
 
 
 def steam_dll_kind(path: Path) -> str | None:
@@ -175,17 +173,20 @@ def _same_content(a: Path, b: Path) -> bool:
         return False
 
 
+def _steam_location(path: Path) -> tuple[Path, str] | None:
+    """Split "...\\steamapps\\common\\<game>\\..." into (steamapps folder, game folder name)."""
+    parts = path.parts
+    for i in range(1, len(parts) - 1):
+        if parts[i].lower() == "common" and parts[i - 1].lower() == "steamapps":
+            return Path(*parts[:i]), parts[i + 1]
+    return None
+
+
 def detect_game_name(dll_path: Path) -> str:
-    """Walk up the path to find a folder under steamapps/common/ - that's the game name."""
-    parts = dll_path.parts
-    lower = [p.lower() for p in parts]
-    try:
-        idx = lower.index("common")
-        if idx + 1 < len(parts):
-            return parts[idx + 1]
-    except ValueError:
-        pass
-    # Fallback: use the deepest meaningful parent folder.
+    """The folder name under steamapps/common, or the nearest meaningful parent folder."""
+    location = _steam_location(dll_path)
+    if location:
+        return location[1]
     for parent in dll_path.parents:
         n = parent.name.lower()
         if n and n not in {"bin", "binaries", "x64", "x86", "win64", "win32", "redist"}:
@@ -193,77 +194,14 @@ def detect_game_name(dll_path: Path) -> str:
     return dll_path.parent.name or "Unknown game"
 
 
+def game_root_for(dll_path: Path) -> Path:
+    """The game's own folder under steamapps/common, or the DLL's folder if unknown."""
+    location = _steam_location(dll_path)
+    return location[0] / "common" / location[1] if location else dll_path.parent
+
+
 class PatchError(Exception):
     pass
-
-
-# Filename keywords that almost certainly aren't the main game executable.
-_LAUNCHER_KEYWORDS = (
-    "launcher", "setup", "install", "uninstall", "unins", "redist",
-    "vcredist", "vc_redist", "directx", "dxsetup", "patcher", "updater",
-    "selfupdate", "crashreport", "crashpad", "crashhandler", "report",
-    "easyanticheat", "battleye", "be_service",
-)
-# Typical Steam-game subfolders that hold the real executable when the root
-# doesn't.
-_EXE_SEARCH_SUBFOLDERS = (
-    "bin", "binaries", "Binaries", "x64", "win64", "Win64",
-    "x86", "win32", "Win32", "game", "Game", "Bin",
-)
-
-
-def find_main_exe(game_folder: Path) -> Path | None:
-    """Best-effort guess of a game's main .exe under `game_folder`."""
-    if not game_folder.exists():
-        return None
-    seen: set[Path] = set()
-    candidates: list[Path] = []
-
-    def collect_from(loc: Path) -> None:
-        try:
-            for entry in loc.iterdir():
-                if not entry.is_file() or entry.suffix.lower() != ".exe":
-                    continue
-                name_lower = entry.stem.lower()
-                if any(kw in name_lower for kw in _LAUNCHER_KEYWORDS):
-                    continue
-                try:
-                    rp = entry.resolve()
-                except OSError:
-                    rp = entry
-                if rp in seen:
-                    continue
-                seen.add(rp)
-                candidates.append(entry)
-        except OSError:
-            return
-
-    collect_from(game_folder)
-    for sub in _EXE_SEARCH_SUBFOLDERS:
-        p = game_folder / sub
-        if p.exists():
-            collect_from(p)
-            for sub2 in _EXE_SEARCH_SUBFOLDERS:
-                pp = p / sub2
-                if pp.exists():
-                    collect_from(pp)
-
-    if not candidates:
-        return None
-    return max(candidates, key=lambda p: p.stat().st_size)
-
-
-def game_root_for(dll_path: Path) -> Path:
-    """Return the folder under `steamapps/common/<game>/` for any DLL inside the game tree."""
-    parts = dll_path.parts
-    lower = [p.lower() for p in parts]
-    try:
-        idx = lower.index("common")
-        if idx + 1 < len(parts):
-            return Path(*parts[: idx + 2])
-    except ValueError:
-        pass
-    return dll_path.parent
 
 
 # ----- File helpers ---------------------------------------------------------
@@ -505,19 +443,6 @@ _APPID_FILE_RE = re.compile(r'^appmanifest_(\d+)\.acf$', re.IGNORECASE)
 _INSTALLDIR_RE = re.compile(r'"installdir"\s*"([^"]+)"', re.IGNORECASE)
 _NAME_KV_RE = re.compile(r'"name"\s*"([^"]+)"', re.IGNORECASE)
 
-# Game subfolders that never hold Steamworks DLLs but can have thousands of
-# files - listing them here speeds the scan up by orders of magnitude.
-_SKIP_SUBFOLDERS = frozenset([
-    "saves", "savedata", "savegames", "saved", "logs", "cache", "caches",
-    "tmp", "temp", "crashes", "crashreports", "crashdumps",
-    "redist", "_commonredist", "directx", "vcredist",
-    "thumbnails", "screenshots", "movies", "music", "soundtracks", "soundtrack",
-    "videos", "wallpapers",
-    ".git", ".svn", "node_modules", "__pycache__",
-])
-
-_GAME_FOLDER_MAX_DEPTH = 7
-
 
 def find_steam_install() -> Path | None:
     """Locate the Steam install directory via registry then common paths."""
@@ -669,54 +594,12 @@ def detect_appid_for_dll(dll_path: Path) -> str | None:
     """Walk up from a DLL path until we find a `common/<installdir>` folder,
     then look up the installdir in the sibling steamapps appmanifest files.
     """
-    parts_lower = [p.lower() for p in dll_path.parts]
-    try:
-        idx = parts_lower.index("common")
-    except ValueError:
+    location = _steam_location(dll_path)
+    if location is None:
         return None
-    if idx + 1 >= len(dll_path.parts):
-        return None
-    installdir = dll_path.parts[idx + 1]
-    steamapps = Path(*dll_path.parts[: idx + 1]).parent  # ".../steamapps"
-    appid_map = build_appid_map(steamapps)
-    info = appid_map.get(installdir.lower())
+    steamapps, installdir = location
+    info = build_appid_map(steamapps).get(installdir.lower())
     return info[0] if info else None
-
-
-def _find_steamworks_dlls_in(
-    game_dir: Path,
-    max_depth: int = _GAME_FOLDER_MAX_DEPTH,
-) -> list[Path]:
-    """Depth-limited walk of a single game folder for steam_api(.|64).dll.
-
-    Skips known-irrelevant subdirectories (saves, caches, etc.) which keeps
-    the scan fast even for games with huge content trees.
-    """
-    targets = ("steam_api.dll", "steam_api64.dll")
-    found: list[Path] = []
-
-    def walk(d: Path, depth: int) -> None:
-        if depth > max_depth:
-            return
-        try:
-            with os.scandir(d) as it:
-                for entry in it:
-                    name_lower = entry.name.lower()
-                    try:
-                        if entry.is_file(follow_symlinks=False):
-                            if name_lower in targets:
-                                found.append(Path(entry.path))
-                        elif entry.is_dir(follow_symlinks=False):
-                            if name_lower in _SKIP_SUBFOLDERS:
-                                continue
-                            walk(Path(entry.path), depth + 1)
-                    except OSError:
-                        continue
-        except (OSError, PermissionError):
-            return
-
-    walk(game_dir, 0)
-    return found
 
 
 def scan_for_steam_apis(
@@ -766,7 +649,7 @@ def scan_for_steam_apis(
             appid = info[0] if info else ""
             name = (info[1] if info else "") or game_dir.name
 
-            for dll in _find_steamworks_dlls_in(game_dir):
+            for dll in walk_game(game_dir, cancel_check).steam_dlls:
                 key = str(dll).lower()
                 if key in seen_paths:
                     continue

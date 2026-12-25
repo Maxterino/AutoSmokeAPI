@@ -48,7 +48,6 @@ from core import (
     detect_game_name,
     detect_pe_arch,
     find_all_steamapps,
-    find_main_exe,
     game_root_for,
     load_state,
     patch_game,
@@ -57,6 +56,7 @@ from core import (
     scan_for_steam_apis,
     steam_dll_kind,
 )
+from game_files import find_main_exe, walk_game
 import images
 from updates import (
     get_installed_version,
@@ -1317,7 +1317,8 @@ class App(RootCls):
             if game.exe_path and Path(game.exe_path).exists():
                 kept.append(row)
                 continue
-            guess = find_main_exe(game_root_for(game.dll_path))
+            root = game_root_for(game.dll_path)
+            guess = find_main_exe(walk_game(root), root)
             if guess is not None:
                 game.exe_path = str(guess)
                 self.log(f"{game.name}: detected .exe = {guess.name}")
