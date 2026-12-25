@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import dataclasses
 import os
 import queue
 import sys
@@ -17,15 +18,12 @@ from typing import Callable, NamedTuple
 
 import customtkinter as ctk
 
-from PIL import Image
-
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
     DND_AVAILABLE = True
 except ImportError:
     DND_AVAILABLE = False
 
-import images
 from core import (
     APP_DIR,
     ARCH_32,
@@ -34,9 +32,9 @@ from core import (
     METHOD_PROXY,
     SMOKE_DLL_64,
     SMOKEAPI_DIR,
-    STATUS_BROKEN,
-    STATUS_FOREIGN,
-    STATUS_MISSING,
+    SORT_NAME,
+    SORT_NEWEST,
+    SORT_OLDEST,
     STATUS_PATCHED,
     STATUS_UNPATCHED,
     Game,
@@ -56,12 +54,13 @@ from core import (
 )
 from dialogs import ask_game_settings, ask_online_warning
 from game_files import HOOK_VALID_NAMES, GameFiles, walk_game
+from game_list import GameFilter, GameList, GameRow
 from online import OnlineChecker, OnlineInfo
 from pe import file_version
+from popups import ICON_CLEAR, ICON_FONT, ICON_SEARCH, Dropdown, Popup, Tooltip, attach_popup, info_button
 from theme import (
     COLOR_BG,
     COLOR_BG_ALT,
-    COLOR_CARD,
     COLOR_CARD_HOVER,
     COLOR_BORDER,
     COLOR_ON_ACCENT,
@@ -72,13 +71,6 @@ from theme import (
     COLOR_ACCENT_DARK,
     COLOR_ACCENT_DARKER,
     COLOR_DANGER,
-    COLOR_BADGE_ARCH_X64,
-    COLOR_BADGE_ARCH_X64_TEXT,
-    COLOR_BADGE_ARCH_X86,
-    COLOR_BADGE_ARCH_X86_TEXT,
-    COLOR_BADGE_UNPATCHED,
-    COLOR_BADGE_UNPATCHED_TEXT,
-    COLOR_BADGE_MISSING,
     COLOR_BADGE_HOVER_DANGER,
     FONT_FAMILY,
     plain_button,
@@ -120,373 +112,6 @@ class Job(Enum):
     SCAN = auto()
     PATCH = auto()  # patching or reverting
     UPDATE = auto()
-
-
-class Tooltip:
-    """Hover tooltip that appears after `delay_ms`, fading in/out smoothly."""
-
-    # ~60 FPS animation steps (16 ms apart) totalling ~200 ms each way.
-    _FADE_DURATION_MS = 200
-    _FRAME_MS = 16
-    _STEPS = max(1, _FADE_DURATION_MS // _FRAME_MS)
-
-    def __init__(self, widget, text: str, delay_ms: int = 500, wraplength: int = 280):
-        self.widget = widget
-        self.text = text
-        self.delay_ms = delay_ms
-        self.wraplength = wraplength
-        self._after_id: str | None = None
-        self._fade_after: str | None = None
-        self._tip: tk.Toplevel | None = None
-        self._closing = False
-        widget.bind("<Enter>", self._schedule, add="+")
-        widget.bind("<Leave>", self._hide, add="+")
-        widget.bind("<ButtonPress>", self._hide, add="+")
-
-    def _schedule(self, _event=None):
-        self._cancel_open()
-        self._after_id = self.widget.after(self.delay_ms, self._show)
-
-    def _cancel_open(self):
-        if self._after_id is not None:
-            try:
-                self.widget.after_cancel(self._after_id)
-            except tk.TclError:
-                pass
-            self._after_id = None
-
-    def _cancel_fade(self):
-        if self._fade_after is not None:
-            try:
-                self.widget.after_cancel(self._fade_after)
-            except tk.TclError:
-                pass
-            self._fade_after = None
-
-    def _show(self):
-        if self._tip is not None or not self.widget.winfo_exists():
-            return
-        self._closing = False
-        x = self.widget.winfo_rootx() + 24
-        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
-        self._tip = tip = tk.Toplevel(self.widget)
-        tip.wm_overrideredirect(True)
-        tip.wm_geometry(f"+{x}+{y}")
-        tip.configure(bg="#2A332C")
-        try:
-            tip.attributes("-alpha", 0.0)
-        except tk.TclError:
-            pass
-        inner = tk.Frame(tip, bg="#1F2A22", padx=10, pady=8)
-        inner.pack(padx=1, pady=1)
-        tk.Label(
-            inner, text=self.text, bg="#1F2A22", fg="#FFFFFF",
-            font=(FONT_FAMILY, 10), wraplength=self.wraplength,
-            justify="left",
-        ).pack()
-        self._fade(step=0, direction=1)
-
-    def _fade(self, *, step: int, direction: int):
-        """direction=1 fades in, direction=-1 fades out then destroys."""
-        if self._tip is None:
-            return
-        alpha = step / self._STEPS if direction > 0 else 1.0 - step / self._STEPS
-        alpha = max(0.0, min(1.0, alpha))
-        try:
-            self._tip.attributes("-alpha", alpha)
-        except tk.TclError:
-            return
-        if step < self._STEPS:
-            self._fade_after = self.widget.after(
-                self._FRAME_MS,
-                lambda: self._fade(step=step + 1, direction=direction),
-            )
-        else:
-            self._fade_after = None
-            if direction < 0:
-                # Fade-out finished, destroy the toplevel.
-                try:
-                    self._tip.destroy()
-                except tk.TclError:
-                    pass
-                self._tip = None
-                self._closing = False
-
-    def _hide(self, _event=None):
-        self._cancel_open()
-        if self._tip is None or self._closing:
-            return
-        self._closing = True
-        self._cancel_fade()
-        self._fade(step=0, direction=-1)
-
-
-class GameRow(ctk.CTkFrame):
-    """One row in the games list."""
-
-    def __init__(self, master, game: Game, on_remove, on_toggle, on_open_folder, on_settings, post):
-        super().__init__(
-            master,
-            fg_color=COLOR_CARD,
-            border_color=COLOR_BORDER,
-            border_width=1,
-            corner_radius=10,
-            height=96,
-        )
-        self.game = game
-        self._on_remove = on_remove
-        self._on_toggle = on_toggle
-        self._on_open_folder = on_open_folder
-        self._on_settings = on_settings
-        self._post = post  # runs a function on the UI thread
-        self._enabled = True
-        self.selected = tk.BooleanVar(value=True)
-        self._thumb_image = None  # holds CTkImage to prevent GC
-        self.pack_propagate(False)
-
-        self._build()
-        self._wire_card_click()
-        self.refresh_status()
-        self._load_thumbnail_async()
-
-    def controls(self) -> list:
-        return [self.checkbox, self.settings_btn, self.remove_btn]
-
-    def set_enabled(self, enabled: bool):
-        self._enabled = enabled
-        for widget in self.controls():
-            widget.configure(state="normal" if enabled else "disabled")
-
-    def _toggle_selected(self, _event=None):
-        if not self._enabled:
-            return
-        self.selected.set(not self.selected.get())
-        self._on_toggle()
-
-    def _wire_card_click(self):
-        """Make the whole card act as a click-to-toggle area, except for the
-        interactive controls (checkbox / open-folder / remove buttons).
-        """
-        targets = [
-            self, self.thumb_label,
-            self.name_label, self.path_label,
-            self.arch_badge, self.status_badge, self.method_chip,
-        ]
-        for w in targets:
-            try:
-                w.bind("<Button-1>", self._toggle_selected)
-                w.configure(cursor="hand2")
-            except (tk.TclError, ValueError):
-                pass
-
-    def _build(self):
-        # Pack the fixed-width sides FIRST so the expanding middle doesn't
-        # claim their requested width.
-        self.checkbox = ctk.CTkCheckBox(
-            self,
-            text="",
-            variable=self.selected,
-            command=self._on_toggle,
-            width=26,
-            checkbox_width=22,
-            checkbox_height=22,
-            corner_radius=6,
-            border_width=2,
-            fg_color=COLOR_ACCENT,
-            hover_color=COLOR_ACCENT_DARK,
-            border_color=COLOR_BORDER,
-            checkmark_color=COLOR_ON_ACCENT,
-        )
-        self.checkbox.pack(side="left", padx=(14, 6), pady=10)
-
-        self.thumb_label = ctk.CTkLabel(
-            self,
-            text="",
-            width=92,
-            height=43,  # 92x43 keeps Steam's 460x215 aspect ratio
-            fg_color=COLOR_BG_ALT,
-            corner_radius=6,
-        )
-        self.thumb_label.pack(side="left", padx=(4, 4), pady=10)
-
-        right = ctk.CTkFrame(self, fg_color="transparent", width=170)
-        right.pack(side="right", padx=(4, 10), pady=8, fill="y")
-        right.pack_propagate(False)
-
-        text_frame = ctk.CTkFrame(self, fg_color="transparent")
-        text_frame.pack(side="left", fill="both", expand=True, padx=(4, 8), pady=10)
-
-        self.name_label = ctk.CTkLabel(
-            text_frame,
-            text=self.game.name or "Unknown game",
-            anchor="w",
-            font=(FONT_FAMILY, 15, "bold"),
-            text_color=COLOR_TEXT,
-            justify="left",
-        )
-        self.name_label.pack(anchor="w", fill="x")
-
-        self.path_label = ctk.CTkLabel(
-            text_frame,
-            text=self.game.path,
-            anchor="w",
-            font=(FONT_FAMILY, 11),
-            text_color=COLOR_TEXT_DIM,
-            justify="left",
-        )
-        self.path_label.pack(anchor="w", fill="x")
-
-        badge_row = ctk.CTkFrame(right, fg_color="transparent")
-        badge_row.pack(anchor="e")
-
-        self.arch_badge = ctk.CTkLabel(
-            badge_row,
-            text="-",
-            width=44,
-            height=22,
-            font=(FONT_FAMILY, 10, "bold"),
-            text_color=COLOR_TEXT,
-            fg_color=COLOR_BG_ALT,
-            corner_radius=11,
-        )
-        self.arch_badge.pack(side="left", padx=(0, 6))
-
-        self.status_badge = ctk.CTkLabel(
-            badge_row,
-            text="…",
-            width=100,
-            height=22,
-            font=(FONT_FAMILY, 10, "bold"),
-            text_color=COLOR_TEXT,
-            fg_color=COLOR_BG_ALT,
-            corner_radius=11,
-        )
-        self.status_badge.pack(side="left")
-
-        # Small secondary line under the badges showing patch method + whether
-        # SmokeAPI.config.json was deployed. Hidden when the game isn't patched.
-        self.method_chip = ctk.CTkLabel(
-            right,
-            text="",
-            font=(FONT_FAMILY, 9, "italic"),
-            text_color=COLOR_TEXT_FAINT,
-            anchor="e",
-        )
-        self.method_chip.pack(anchor="e", pady=(2, 0))
-
-        actions = ctk.CTkFrame(right, fg_color="transparent")
-        actions.pack(anchor="e", pady=(4, 0))
-
-        open_btn = ctk.CTkButton(
-            actions,
-            text="Open folder",
-            width=82,
-            height=24,
-            font=(FONT_FAMILY, 10, "bold"),
-            text_color=COLOR_TEXT,
-            fg_color=COLOR_BG_ALT,
-            hover_color=COLOR_CARD_HOVER,
-            border_color=COLOR_BORDER,
-            border_width=1,
-            corner_radius=8,
-            command=self._on_open_folder,
-        )
-        open_btn.pack(side="left", padx=(0, 6))
-
-        self.settings_btn = ctk.CTkButton(
-            actions,
-            text="⋯",
-            width=24,
-            height=24,
-            font=(FONT_FAMILY, 11, "bold"),
-            text_color=COLOR_TEXT,
-            fg_color=COLOR_BG_ALT,
-            hover_color=COLOR_CARD_HOVER,
-            border_color=COLOR_BORDER,
-            border_width=1,
-            corner_radius=8,
-            command=self._on_settings,
-        )
-        self.settings_btn.pack(side="left", padx=(0, 6))
-        Tooltip(self.settings_btn, "Choose this game's .exe and see what was detected")
-
-        self.remove_btn = ctk.CTkButton(
-            actions,
-            text="✕",
-            width=24,
-            height=24,
-            font=(FONT_FAMILY, 11, "bold"),
-            text_color=COLOR_DANGER,
-            fg_color=COLOR_BG_ALT,
-            hover_color=COLOR_BADGE_HOVER_DANGER,
-            border_color=COLOR_BORDER,
-            border_width=1,
-            corner_radius=8,
-            command=self._on_remove,
-        )
-        self.remove_btn.pack(side="left")
-
-    def _load_thumbnail_async(self):
-        if self.game.appid:
-            images.fetch_async(
-                self.game.appid, lambda path: self._post(lambda: self._apply_thumbnail(path))
-            )
-
-    def update_details(self, game: Game):
-        """Take over what a new scan found out about this game."""
-        if not self.game.exe_confirmed:
-            self.game.exe_path = game.exe_path or self.game.exe_path
-        self.game.hook_path = game.hook_path or self.game.hook_path
-        self.game.anticheat = game.anticheat
-        if game.appid and not self.game.appid:
-            self.game.appid = game.appid
-            self._load_thumbnail_async()
-        self.refresh_status()
-
-    def _apply_thumbnail(self, path: Path | None):
-        if path is None or not self.winfo_exists():
-            return
-        try:
-            img = Image.open(path).convert("RGB")
-            img.thumbnail((92, 43), Image.LANCZOS)
-            ctk_img = ctk.CTkImage(light_image=img, dark_image=img, size=img.size)
-            self._thumb_image = ctk_img
-            self.thumb_label.configure(image=ctk_img, text="")
-        except (OSError, ValueError):
-            pass
-
-    def refresh_status(self):
-        self.game.refresh()
-        if self.game.arch == ARCH_64:
-            self.arch_badge.configure(text="x64", fg_color=COLOR_BADGE_ARCH_X64, text_color=COLOR_BADGE_ARCH_X64_TEXT)
-        elif self.game.arch == ARCH_32:
-            self.arch_badge.configure(text="x86", fg_color=COLOR_BADGE_ARCH_X86, text_color=COLOR_BADGE_ARCH_X86_TEXT)
-        else:
-            self.arch_badge.configure(text="?", fg_color=COLOR_BG_ALT, text_color=COLOR_TEXT_DIM)
-
-        status = self.game.status()
-        if status == STATUS_PATCHED:
-            self.status_badge.configure(text="PATCHED", fg_color=COLOR_ACCENT, text_color=COLOR_ON_ACCENT)
-        elif status == STATUS_UNPATCHED:
-            self.status_badge.configure(text="UNPATCHED", fg_color=COLOR_BADGE_UNPATCHED, text_color=COLOR_BADGE_UNPATCHED_TEXT)
-        elif status == STATUS_MISSING:
-            self.status_badge.configure(text="MISSING", fg_color=COLOR_BADGE_MISSING, text_color=COLOR_DANGER)
-        elif status == STATUS_BROKEN:
-            self.status_badge.configure(text="BROKEN", fg_color=COLOR_BADGE_MISSING, text_color=COLOR_DANGER)
-        elif status == STATUS_FOREIGN:
-            self.status_badge.configure(text="OTHER MOD", fg_color=COLOR_BADGE_ARCH_X86, text_color=COLOR_BADGE_ARCH_X86_TEXT)
-
-        # Method + config chip: only meaningful while patched.
-        if status == STATUS_PATCHED:
-            chip = f"via {self.game.installed_as()}"
-            if self.game.has_config():
-                chip += "  +  config"
-            self.method_chip.configure(text=chip)
-        else:
-            self.method_chip.configure(text="")
-
-        self.name_label.configure(text=self.game.name or "Unknown game")
-        self.path_label.configure(text=self.game.path)
 
 
 class WindowFit(NamedTuple):
@@ -553,11 +178,11 @@ class App(RootCls):
         self._ui_queue: queue.SimpleQueue = queue.SimpleQueue()
 
         self._online = OnlineChecker()
+        self._filter = GameFilter(sort=self.state_obj.sort_by)
 
         self._build_ui()
 
-        for g in self.state_obj.games:
-            self._add_game(g, persist=False)
+        self._add_games(self.state_obj.games, persist=False)
         self._look_up_online(self.state_obj.games)
         if self._state_warning:
             self.log(self._state_warning)
@@ -790,7 +415,7 @@ class App(RootCls):
         ).grid(row=0, column=0, padx=(0, 6))
 
         self.method_var = tk.StringVar(value=self.state_obj.patch_method.capitalize() or "Proxy")
-        self.method_menu = ctk.CTkOptionMenu(
+        self.method_menu = Dropdown(
             row2,
             values=["Proxy", "Hook"],
             variable=self.method_var,
@@ -816,7 +441,7 @@ class App(RootCls):
             text_color=COLOR_TEXT_DIM,
         ).pack(side="left", padx=(0, 6))
         self.hook_file_var = tk.StringVar(value=self.state_obj.hook_file or HOOK_FILE_AUTO)
-        self.hook_file_menu = ctk.CTkOptionMenu(
+        self.hook_file_menu = Dropdown(
             self.hook_file_box,
             values=[HOOK_FILE_AUTO, *HOOK_VALID_NAMES],
             variable=self.hook_file_var,
@@ -833,33 +458,30 @@ class App(RootCls):
             dropdown_text_color=COLOR_TEXT,
         )
         self.hook_file_menu.pack(side="left")
-        Tooltip(
-            self.hook_file_menu,
-            "The name SmokeAPI gets next to the game's .exe. Auto picks one the game "
-            "loads and that isn't taken. If DLCs stay locked, try another name.",
-            wraplength=320,
-        )
 
+        hint_box = ctk.CTkFrame(row2, fg_color="transparent")
+        hint_box.grid(row=1, column=0, columnspan=5, sticky="w", pady=(4, 0))
         self.method_hint = ctk.CTkLabel(
-            row2,
+            hint_box,
             text="",
-            height=16,
-            font=(FONT_FAMILY, 10, "italic"),
+            height=26,
+            font=(FONT_FAMILY, 15, "italic"),
             text_color=COLOR_TEXT_FAINT,
         )
-        self.method_hint.grid(row=1, column=0, columnspan=4, sticky="w")
-
-        method_tooltip = (
-            "Proxy mode (default): SmokeAPI replaces steam_api(64).dll directly.\n"
-            "Works for most games whose steam_api lives next to the game .exe.\n\n"
-            "Hook mode (Self-Hook): adds SmokeAPI next to the game's main .exe as\n"
-            "version.dll, winhttp.dll or winmm.dll. Try this if proxy mode doesn't\n"
-            "unlock DLCs - common when steam_api.dll is in a deep subfolder.\n\n"
-            "You can switch methods anytime. Patching again installs the new one\n"
-            "and removes the old one."
+        self.method_hint.pack(side="left")
+        self.method_info_btn, self.method_info = info_button(
+            hint_box,
+            "Proxy (default): SmokeAPI replaces steam_api(64).dll directly. Works for most "
+            "games whose steam_api lives next to the game .exe.\n\n"
+            "Hook: adds SmokeAPI next to the game's main .exe as version.dll, winhttp.dll or "
+            "winmm.dll. Try this if Proxy doesn't unlock DLCs. That is common when "
+            "steam_api.dll is in a deep subfolder.\n\n"
+            "Hook file (Hook only): the name SmokeAPI gets. Auto picks one the game loads and "
+            "that isn't taken. If DLCs stay locked, try another name.\n\n"
+            "You can switch methods anytime. Patching again installs the new one and removes "
+            "the old one.",
         )
-        Tooltip(self.method_menu, method_tooltip, delay_ms=500, wraplength=340)
-        Tooltip(self.method_hint, method_tooltip, delay_ms=500, wraplength=340)
+        self.method_info_btn.pack(side="left", padx=(4, 0))
 
         cfg_holder = ctk.CTkFrame(row2, fg_color="transparent")
         cfg_holder.grid(row=0, column=4, sticky="e")
@@ -878,9 +500,8 @@ class App(RootCls):
         )
         self.config_cb.pack(side="left")
 
-        self._show_method_options()
-
-        config_tooltip = (
+        self.config_info_btn, self.config_info = info_button(
+            cfg_holder,
             "SmokeAPI.config.json controls how SmokeAPI behaves:\n\n"
             "• logging - writes debug logs. Off unless you turn it on: it slows games down.\n"
             "• default_app_status - 'unlocked' (default), 'locked', or 'original'.\n"
@@ -888,9 +509,11 @@ class App(RootCls):
             "• auto_inject_inventory - injects inventory items the game queries for.\n"
             "• extra_dlcs - manually add DLC IDs for games whose API capped the response.\n\n"
             "Most users do NOT need this file. Only enable if you have a specific reason "
-            "(e.g. troubleshooting, or a game with a hardcoded DLC list)."
+            "(e.g. troubleshooting, or a game with a hardcoded DLC list).",
         )
-        Tooltip(self.config_cb, config_tooltip, delay_ms=500, wraplength=320)
+        self.config_info_btn.pack(side="left", padx=(4, 0))
+
+        self._show_method_options()
 
     def _build_games_section(self):
         self.games_section = wrap = ctk.CTkFrame(self, fg_color="transparent")
@@ -907,7 +530,14 @@ class App(RootCls):
             text="Games",
             font=(FONT_FAMILY, 14, "bold"),
             text_color=COLOR_TEXT,
-        ).grid(row=0, column=0, sticky="w")
+        ).grid(row=0, column=0, sticky="w", padx=(0, 14))
+
+        self._build_search_box(title_row).grid(row=0, column=1, sticky="ew")
+
+        self.filter_btn = plain_button(title_row, "Filter", None, width=76, height=30)
+        self.filter_btn.grid(row=0, column=2, padx=(8, 14))
+        self.filter_popup = Popup(self.filter_btn, self._build_filter_panel)
+        attach_popup(self.filter_btn, self.filter_popup)
 
         self.count_label = ctk.CTkLabel(
             title_row,
@@ -915,40 +545,81 @@ class App(RootCls):
             font=(FONT_FAMILY, 11),
             text_color=COLOR_TEXT_FAINT,
         )
-        self.count_label.grid(row=0, column=2, sticky="e")
+        self.count_label.grid(row=0, column=3, sticky="e")
 
-        outer = ctk.CTkFrame(
+        self.game_list = GameList(
             wrap,
-            fg_color=COLOR_BG_ALT,
-            border_color=COLOR_BORDER,
-            border_width=1,
-            corner_radius=12,
-        )
-        outer.grid(row=1, column=0, sticky="nsew")
-        outer.grid_columnconfigure(0, weight=1)
-        outer.grid_rowconfigure(0, weight=1)
-
-        self.list_frame = ctk.CTkScrollableFrame(
-            outer,
-            fg_color="transparent",
-            scrollbar_button_color=COLOR_ACCENT_DARK,
-            scrollbar_button_hover_color=COLOR_ACCENT_DARKER,
-        )
-        self.list_frame.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-
-        self.empty_label = ctk.CTkLabel(
-            self.list_frame,
-            text=(
+            post=self._post,
+            empty_text=(
                 "No games added yet.\n\n"
                 "Click  +  Select game  or  Auto-scan Steam\n"
                 + ("…or drag a game folder or steam_api(64).dll onto this window."
                    if DND_AVAILABLE else "")
             ),
-            font=(FONT_FAMILY, 13),
-            text_color=COLOR_TEXT_FAINT,
-            justify="center",
+            on_toggle=self._update_count,
+            on_open_folder=lambda row: self._open_folder(row.game),
+            on_settings=self._open_settings,
+            on_remove=lambda row: self._remove_game(self._row_key(row.game.path)),
+            on_clear_filters=self._clear_filters,
         )
-        self.empty_label.pack(pady=80)
+        self.game_list.grid(row=1, column=0, sticky="nsew")
+
+    def _build_search_box(self, parent) -> ctk.CTkFrame:
+        box = ctk.CTkFrame(
+            parent, height=30, corner_radius=8, fg_color=COLOR_BG, border_color=COLOR_BORDER, border_width=1,
+        )
+        box.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            box, text=ICON_SEARCH, width=16, height=24, font=(ICON_FONT, 12), text_color=COLOR_TEXT_DIM,
+        ).grid(row=0, column=0, padx=(10, 0), pady=3)
+        self.search_entry = ctk.CTkEntry(
+            box, height=24, border_width=0, corner_radius=0, fg_color=COLOR_BG, font=(FONT_FAMILY, 12),
+            text_color=COLOR_TEXT, placeholder_text="Search games", placeholder_text_color=COLOR_TEXT_DIM,
+        )
+        self.search_entry.grid(row=0, column=1, sticky="ew", padx=(4, 2), pady=3)
+        self.search_clear_btn = ctk.CTkButton(
+            box, text=ICON_CLEAR, width=22, height=22, corner_radius=6, font=(ICON_FONT, 9),
+            text_color=COLOR_TEXT_DIM, fg_color="transparent", hover_color=COLOR_CARD_HOVER,
+            command=self._clear_search,
+        )
+        # Placed once there is something to clear, see _on_search.
+
+        for event in ("<KeyRelease>", "<<Paste>>", "<<Cut>>"):
+            self.search_entry.bind(event, lambda _e: self.after_idle(self._on_search))
+        self.search_entry.bind("<Escape>", lambda _e: self._clear_search())
+        self.search_entry.bind("<FocusIn>", lambda _e: box.configure(border_color=COLOR_ACCENT_DARKER))
+        self.search_entry.bind("<FocusOut>", lambda _e: box.configure(border_color=COLOR_BORDER))
+        self.bind("<Control-f>", lambda _e: self.search_entry.focus())
+        return box
+
+    def _build_filter_panel(self, window: tk.Toplevel):
+        window.configure(bg=self._apply_appearance_mode(COLOR_BORDER))  # shows as a thin border
+        panel = ctk.CTkFrame(window, corner_radius=0, fg_color=COLOR_BG)
+        panel.pack(padx=1, pady=1)
+        groups = (
+            ("Status", "status", (("All", ""), ("Patched", STATUS_PATCHED), ("Unpatched", STATUS_UNPATCHED))),
+            ("Type", "arch", (("All", ""), ("64-bit (x64)", ARCH_64), ("32-bit (x86)", ARCH_32))),
+            ("Sort by", "sort", (
+                ("Name (A to Z)", SORT_NAME),
+                ("Date added (newest first)", SORT_NEWEST),
+                ("Date added (oldest first)", SORT_OLDEST),
+            )),
+        )
+        for column, (title, field, choices) in enumerate(groups):
+            group = ctk.CTkFrame(panel, fg_color="transparent")
+            group.grid(row=0, column=column, sticky="n", padx=(16 if column == 0 else 8, 16), pady=(10, 12))
+            ctk.CTkLabel(
+                group, text=title, font=(FONT_FAMILY, 12, "bold"), text_color=COLOR_TEXT,
+            ).pack(anchor="w")
+            variable = tk.StringVar(window, value=getattr(self._filter, field))
+            for text, value in choices:
+                ctk.CTkRadioButton(
+                    group, text=text, value=value, variable=variable,
+                    command=lambda field=field, variable=variable: self._set_filter(**{field: variable.get()}),
+                    radiobutton_width=16, radiobutton_height=16, border_width_unchecked=2, border_width_checked=5,
+                    font=(FONT_FAMILY, 12), text_color=COLOR_TEXT, fg_color=COLOR_ACCENT_DARK,
+                    hover_color=COLOR_ACCENT_DARK, border_color=COLOR_TEXT_FAINT,
+                ).pack(anchor="w", pady=(6, 0))
 
     def _build_log_panel(self):
         wrap = ctk.CTkFrame(self, fg_color="transparent")
@@ -1070,14 +741,6 @@ class App(RootCls):
 
         self._refresh_theme_toggle()
 
-    def _hide_empty(self):
-        if self.empty_label is not None and self.empty_label.winfo_exists():
-            self.empty_label.pack_forget()
-
-    def _show_empty(self):
-        if not self.rows:
-            self.empty_label.pack(pady=80)
-
     # ----- Jobs and threads ----------------------------------------------------
 
     def _post(self, fn: Callable[[], None]):
@@ -1096,22 +759,18 @@ class App(RootCls):
 
     def job_controls(self) -> list:
         """Everything that must not be used while a job is running."""
-        controls = [
+        return [
             self.patch_btn, self.revert_btn, self.select_btn, self.scan_btn, self.refresh_btn,
             self.remove_all_btn, self.select_all_btn, self.select_none_btn,
             self.method_menu, self.hook_file_menu, self.config_cb, self.update_btn,
         ]
-        for row in self.rows.values():
-            controls += row.controls()
-        return controls
 
     def _set_job(self, job: Job):
         self._job = job
         idle = job == Job.NONE
         for widget in self.job_controls():
             widget.configure(state="normal" if idle else "disabled")
-        for row in self.rows.values():
-            row.set_enabled(idle)
+        self.game_list.set_enabled(idle)
         if job == Job.SCAN:
             self.scan_btn.configure(state="normal", text="Cancel scan")
         else:
@@ -1138,6 +797,7 @@ class App(RootCls):
 
     def _finish_job(self, done: Callable[[], None]):
         self._set_job(Job.NONE)
+        self._show_games()  # a finished job can change what the filter matches
         if self._closing:
             self._destroy_now()
         else:
@@ -1159,32 +819,23 @@ class App(RootCls):
     def _row_key(path: str) -> str:
         return os.path.normcase(os.path.abspath(path))
 
-    def _add_game(self, game: Game, *, persist: bool = True) -> bool:
-        """Add a game to the list. Returns False if it is already there."""
-        key = self._row_key(game.path)
-        if key in self.rows:
-            return False
-        if not game.name:
-            game.name = detect_game_name(game.dll_path)
-
-        self._hide_empty()
-        row = GameRow(
-            self.list_frame,
-            game,
-            on_remove=lambda: self._remove_game(key),
-            on_toggle=self._update_count,
-            on_open_folder=lambda: self._open_folder(game),
-            on_settings=lambda: self._open_settings(row),
-            post=self._post,
-        )
-        row.pack(fill="x", padx=2, pady=4)
-        self.rows[key] = row
-
-        if persist:
-            self.state_obj.games.append(game)
+    def _add_games(self, games: list[Game], *, persist: bool = True) -> int:
+        """Add games that aren't in the list yet. Returns how many were new."""
+        added = 0
+        for game in games:
+            key = self._row_key(game.path)
+            if key in self.rows:
+                continue
+            if not game.name:
+                game.name = detect_game_name(game.dll_path)
+            self.rows[key] = GameRow(self.game_list, game)
+            if persist:
+                self.state_obj.games.append(game)
+            added += 1
+        if added and persist:
             self._save()
-        self._update_count()
-        return True
+        self._show_games()
+        return added
 
     def _remove_game(self, key: str):
         if self._is_busy():
@@ -1192,47 +843,90 @@ class App(RootCls):
         row = self.rows.pop(key, None)
         if row is None:
             return
-        row.destroy()
-        self.state_obj.games = [g for g in self.state_obj.games if g is not row.game]
-        self._save()
-        self._update_count()
-        self._show_empty()
+        self._forget([row])
         self.log(f"Removed: {row.game.path}")
 
+    def _forget(self, rows: list[GameRow]):
+        """Save the list without these rows, which are already out of self.rows."""
+        gone = {id(row.game) for row in rows}
+        self.state_obj.games = [g for g in self.state_obj.games if id(g) not in gone]
+        self._save()
+        self._show_games()
+
+    # The buttons above the list, Patch and Revert only touch games that are
+    # shown, so a search or filter never leaves hidden games to be changed.
+
+    def _show_games(self):
+        """Apply the search, filters and sorting to the list."""
+        self.game_list.show(self._filter.apply(self.rows.values()), any_games=bool(self.rows))
+        self._update_count()
+
     def _update_count(self):
-        total = len(self.rows)
-        selected = sum(1 for r in self.rows.values() if r.selected.get())
-        self.count_label.configure(text=f"{selected} selected · {total} added")
+        shown = self.game_list.visible
+        selected = sum(1 for r in shown if r.selected.get())
+        total = f"{len(self.rows)} added"
+        if len(shown) != len(self.rows):
+            total = f"{len(shown)} of {len(self.rows)} shown"
+        self.count_label.configure(text=f"{selected} selected · {total}")
+
+    def _set_filter(self, **changes):
+        self._filter = dataclasses.replace(self._filter, **changes)
+        active = self._filter.active
+        self.filter_btn.configure(
+            text=f"Filter ({active})" if active else "Filter",
+            border_color=COLOR_ACCENT_DARKER if active else COLOR_BORDER,
+        )
+        if self._filter.sort != self.state_obj.sort_by:
+            self.state_obj.sort_by = self._filter.sort
+            self._save()
+        self._show_games()
+        self.game_list.scroll_to(0)
+
+    def _on_search(self):
+        text = self.search_entry.get()
+        if text:
+            self.search_clear_btn.grid(row=0, column=2, padx=(0, 4))
+        else:
+            self.search_clear_btn.grid_forget()
+        if text != self._filter.query:
+            self._set_filter(query=text)
+
+    def _clear_search(self):
+        self.search_entry.delete(0, "end")
+        self._on_search()
+
+    def _clear_filters(self):
+        self._clear_search()
+        self._set_filter(status="", arch="")
 
     def _set_all_selected(self, value: bool):
-        for r in self.rows.values():
+        for r in self.game_list.visible:
             r.selected.set(value)
         self._update_count()
 
     def _on_remove_all(self):
-        if self._is_busy() or not self.rows:
+        rows = list(self.game_list.visible)
+        if self._is_busy() or not rows:
             return
-        n = len(self.rows)
+        n = len(rows)
+        which = f"all {n}" if n == len(self.rows) else f"the {n}"
+        shown = "" if n == len(self.rows) else " shown now"
         if not messagebox.askyesno(
-            "Remove all games?",
-            f"Remove all {n} game(s) from the list?\n\n"
+            "Remove games?",
+            f"Remove {which} game(s){shown} from the list?\n\n"
             "This only clears them from this list - it does NOT revert any patches.\n"
             "Use 'Revert' first if you want to undo SmokeAPI on patched games.",
             parent=self,
         ):
             return
-        for key in list(self.rows.keys()):
-            row = self.rows.pop(key)
-            row.destroy()
-        self.state_obj.games.clear()
-        self._save()
-        self._update_count()
-        self._show_empty()
-        self.log(f"Removed all {n} game(s) from list.")
+        self.rows = {key: row for key, row in self.rows.items() if row not in rows}
+        self._forget(rows)
+        self.log(f"Removed {n} game(s) from list.")
 
     def _refresh_all(self):
         for r in self.rows.values():
             r.refresh_status()
+        self._show_games()
         self.log("Status refreshed for all games.")
 
     def _open_folder(self, game: Game):
@@ -1281,7 +975,7 @@ class App(RootCls):
 
         def done(result):
             games, skipped = result
-            added = sum(self._add_game(game) for game in games)
+            added = self._add_games(games)
             self._look_up_online(games)
             if added:
                 self.log(f"Added {added} game(s).")
@@ -1337,13 +1031,12 @@ class App(RootCls):
             )
             return
 
-        added = 0
-        for hit in hits:
-            game = hit.to_game()
-            if self._add_game(game):
-                added += 1
-            else:
-                self.rows[self._row_key(game.path)].update_details(game)
+        games = [hit.to_game() for hit in hits]
+        for game in games:
+            row = self.rows.get(self._row_key(game.path))
+            if row is not None:
+                row.update_details(game)
+        added = self._add_games(games)
         self._save()
         self._look_up_online(hits)
         outcome = "Scan cancelled" if self._cancel.is_set() else "Scan complete"
@@ -1355,7 +1048,7 @@ class App(RootCls):
     def _selected_rows(self, action: str) -> list[GameRow]:
         if self._is_busy():
             return []
-        rows = [r for r in self.rows.values() if r.selected.get()]
+        rows = [r for r in self.game_list.visible if r.selected.get()]
         if not rows:
             messagebox.showinfo("Nothing selected", f"Tick at least one game to {action}.", parent=self)
         return rows

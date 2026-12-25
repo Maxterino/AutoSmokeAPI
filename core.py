@@ -885,6 +885,12 @@ def _game_from_dict(raw) -> Game | None:
     )
 
 
+# How the game list can be sorted. Games are saved in the order they were added.
+SORT_OLDEST = "oldest"
+SORT_NEWEST = "newest"
+SORT_NAME = "name"
+
+
 @dataclass
 class AppState:
     games: list[Game] = field(default_factory=list)
@@ -892,6 +898,7 @@ class AppState:
     patch_method: str = METHOD_PROXY
     hook_file: str = ""  # hook DLL name chosen by the user, "" = automatic
     appearance_mode: str = "light"  # "light" or "dark"
+    sort_by: str = SORT_OLDEST
 
     def to_dict(self) -> dict:
         return {
@@ -899,6 +906,7 @@ class AppState:
             "patch_method": self.patch_method,
             "hook_file": self.hook_file,
             "appearance_mode": self.appearance_mode,
+            "sort_by": self.sort_by,
             "games": [asdict(g) for g in self.games],
         }
 
@@ -907,13 +915,14 @@ class AppState:
         raw_games = data.get("games")
         games = [_game_from_dict(g) for g in raw_games] if isinstance(raw_games, list) else []
         method, mode = data.get("patch_method"), data.get("appearance_mode")
-        hook_file = data.get("hook_file")
+        hook_file, sort_by = data.get("hook_file"), data.get("sort_by")
         return cls(
             games=[g for g in games if g is not None],
             deploy_config=data.get("deploy_config") is True,
             patch_method=method if method in (METHOD_PROXY, METHOD_HOOK) else METHOD_PROXY,
             hook_file=hook_file if hook_file in HOOK_VALID_NAMES else "",
             appearance_mode=mode if mode in ("light", "dark") else "light",
+            sort_by=sort_by if sort_by in (SORT_OLDEST, SORT_NEWEST, SORT_NAME) else SORT_OLDEST,
         )
 
 

@@ -107,6 +107,27 @@ def idle(window):
     pump(window, lambda: window._job == Job.NONE)
 
 
+def reveal(window):
+    """Tk ignores mouse events on hidden windows, so show it far off the screen.
+    Without a title bar it doesn't take the focus from other programs.
+    """
+    window.overrideredirect(True)
+    window.geometry("720x800-5000+0")
+    window.deiconify()
+    pump(window, lambda: window.game_list.canvas.winfo_viewable() and window.game_list.canvas.winfo_height() > 100)
+    window.update()
+
+
+def click(window, row, zone):
+    """Click the middle of a part of a game's row, as the mouse would."""
+    assert window.game_list.canvas.winfo_viewable(), "reveal() the window first"
+    window.update()
+    game_list = window.game_list
+    left, top, right, bottom = game_list.zone(row, zone)
+    x, y = (left + right) // 2, (top + bottom) // 2 - int(game_list.canvas.canvasy(0))
+    game_list.canvas.event_generate("<Button-1>", x=x, y=y)
+
+
 def log_of(window):
     return window.log_text.get("1.0", "end")
 
@@ -138,6 +159,7 @@ def paused_patch(monkeypatch):
 
 def test_every_control_is_disabled_while_patching(open_app, games, paused_patch):
     window = open_app(games(2))
+    reveal(window)
     window._on_patch()
     pump(window, lambda: paused_patch.started)
     controls = window.job_controls()
@@ -148,7 +170,8 @@ def test_every_control_is_disabled_while_patching(open_app, games, paused_patch)
     window._on_remove_all()
     window._on_patch()
     row = next(iter(window.rows.values()))
-    row._toggle_selected()
+    for zone in ("card", "settings", "remove"):
+        click(window, row, zone)
     assert row.selected.get() is True
     window._add_paths([games(3)[2].path])
     assert len(window.rows) == 2
@@ -242,7 +265,7 @@ def test_all_images_appear_at_launch(open_app, games, tmp_path, monkeypatch):
     for i, game in enumerate(batch):
         game.appid = str(i + 1)
     window = open_app(batch)
-    pump(window, lambda: all(r._thumb_image for r in window.rows.values()))
+    pump(window, lambda: all(r.thumbnail for r in window.rows.values()))
 
 
 def test_dropped_folder_is_searched_and_rejections_are_explained(open_app, make_game, tmp_path):
@@ -307,7 +330,7 @@ def test_chosen_hook_file_is_used_and_remembered(open_app, games, choice, instal
     root = core.Path(batch[0].path).parent
     assert (root / installed).read_bytes() == SMOKE[X64]
     row = next(iter(window.rows.values()))
-    assert f"hook ({installed})" in row.method_chip.cget("text")
+    assert f"hook ({installed})" in row.chip
     window._on_close()
     assert open_app().hook_file_var.get() == choice
 
@@ -564,6 +587,12 @@ def test_all_text_is_readable(open_app, games, online_info, mode, index):
             if ratio < 4.5:
                 label = widget.cget("text") if not isinstance(widget, (ctk.CTkTextbox, ctk.CTkOptionMenu)) else ""
                 bad.append((type(widget).__name__, label, text, background, round(ratio, 2)))
+    from game_list import text_colours
+    for name, text, background in text_colours():
+        checked += 1
+        ratio = _contrast(window, pick(text), pick(background))
+        if ratio < 4.5:
+            bad.append(("game list", name, pick(text), pick(background), round(ratio, 2)))
     assert checked > 40
     assert not bad
 
@@ -646,3 +675,213 @@ def test_successful_smokeapi_update_hides_the_button(open_app, releases, monkeyp
     assert not shown(window.update_btn)
     assert "SmokeAPI 98.0.0 (latest)" in window.version_label.cget("text")
     assert "Revert then Patch" not in dialogs.shown[-1][1]
+
+
+# ----- Game list: search, filter, sort, scrolling ----------------------------------------
+
+def shown_names(window):
+    return [row.game.name for row in window.game_list.visible]
+
+
+def search(window, text):
+    window.search_entry.delete(0, "end")
+    window.search_entry.insert(0, text)
+    window._on_search()
+
+
+def test_search_box_filters_and_can_be_cleared(open_app, games):
+    window = open_app(games(12))
+    search(window, "g1")
+    assert shown_names(window) == ["G1", "G10", "G11"]
+    assert window.count_label.cget("text") == "3 selected · 3 of 12 shown"
+    assert shown(window.search_clear_btn)
+    window.search_clear_btn.invoke()
+    assert len(shown_names(window)) == 12 and window.search_entry.get() == ""
+    assert window.count_label.cget("text") == "12 selected · 12 added"
+    assert not shown(window.search_clear_btn)
+
+
+def test_no_match_is_explained_and_can_be_undone(open_app, games):
+    window = open_app(games(2))
+    search(window, "zzz")
+    window._set_filter(arch=core.ARCH_32)
+    window.update()
+    texts = " ".join(window.game_list.canvas.itemcget(i, "text") for i in window.game_list.canvas.find_withtag("empty"))
+    assert "No games match" in texts
+    window._clear_filters()
+    assert shown_names(window) == ["G0", "G1"]
+
+
+def test_patch_only_touches_the_games_that_are_shown(open_app, games):
+    batch = games(3)
+    window = open_app(batch)
+    search(window, "G1")
+    window._on_patch()
+    idle(window)
+    assert [g.status() == core.STATUS_PATCHED for g in batch] == [False, True, False]
+
+
+def test_select_buttons_only_change_the_games_that_are_shown(open_app, games):
+    window = open_app(games(3))
+    search(window, "G1")
+    window.select_none_btn.invoke()
+    search(window, "")
+    assert [r.selected.get() for r in window.rows.values()] == [True, False, True]
+
+
+def test_remove_all_only_removes_the_games_that_are_shown(open_app, games, dialogs):
+    window = open_app(games(3))
+    search(window, "G1")
+    window._on_remove_all()
+    assert "1 game" in dialogs.shown[-1][1] and "shown" in dialogs.shown[-1][1]
+    search(window, "")
+    assert shown_names(window) == ["G0", "G2"]
+    assert [g.name for g in core.load_state()[0].games] == ["G0", "G2"]
+
+
+def test_patched_games_leave_the_unpatched_filter_when_done(open_app, games):
+    batch = games(3)
+    window = open_app(batch)
+    window._set_filter(status=core.STATUS_UNPATCHED)
+    list(window.rows.values())[0].selected.set(False)
+    window._on_patch()
+    idle(window)
+    assert shown_names(window) == ["G0"]
+    assert window.filter_btn.cget("text") == "Filter (1)"
+
+
+def test_sort_order_is_remembered_but_filters_are_not(open_app, games):
+    window = open_app(games(3))
+    window._set_filter(sort=core.SORT_NEWEST, status=core.STATUS_UNPATCHED)
+    assert shown_names(window) == ["G2", "G1", "G0"]
+    window._on_close()
+    window = open_app()
+    assert shown_names(window) == ["G2", "G1", "G0"]
+    assert window.filter_btn.cget("text") == "Filter"
+
+
+def test_filter_panel_choices(open_app, games):
+    window = open_app(games(2))
+    window.filter_btn.invoke()
+    choices = {w.cget("text"): w for w in _all_widgets(window.filter_popup.window) if isinstance(w, ctk.CTkRadioButton)}
+    assert {"Patched", "Unpatched", "32-bit (x86)", "64-bit (x64)", "Name (A to Z)"} <= set(choices)
+    choices["Patched"].invoke()
+    assert shown_names(window) == []
+    choices["Unpatched"].invoke()
+    choices["Date added (newest first)"].invoke()
+    assert shown_names(window) == ["G1", "G0"]
+
+
+def test_only_rows_in_view_are_drawn(open_app, games):
+    window = open_app(games(60))
+    reveal(window)
+    game_list = window.game_list
+    assert 0 < len(game_list.drawn) < 20
+    game_list.scroll_to(10 ** 9)
+    last = list(window.rows.values())[-1]
+    assert last in game_list.drawn and len(game_list.drawn) < 20
+    click(window, last, "card")
+    assert last.selected.get() is False
+    assert window.count_label.cget("text").startswith("59 selected")
+    click(window, last, "remove")
+    assert "G59" not in shown_names(window)
+
+
+def test_mouse_wheel_scrolls_about_one_game(open_app, games):
+    window = open_app(games(30))
+    reveal(window)
+    game_list = window.game_list
+    game_list.canvas.event_generate("<MouseWheel>", delta=-120, x=5, y=5)
+    pump(window, lambda: game_list.canvas.canvasy(0) >= 80)
+    game_list.canvas.event_generate("<MouseWheel>", delta=1200, x=5, y=5)
+    pump(window, lambda: game_list.canvas.canvasy(0) == 0)
+
+
+def test_short_list_does_not_scroll(open_app, games):
+    window = open_app(games(1))
+    reveal(window)
+    window.game_list.canvas.event_generate("<MouseWheel>", delta=-120, x=5, y=5)
+    window.update()
+    assert window.game_list.canvas.canvasy(0) == 0
+    assert not shown(window.game_list.scrollbar)
+
+
+def test_scrollbar_comes_and_goes_with_the_search(open_app, games):
+    window = open_app(games(30))
+    reveal(window)
+    assert shown(window.game_list.scrollbar)
+    width = window.game_list.canvas.winfo_width()
+    search(window, "G11")
+    window.update()
+    assert not shown(window.game_list.scrollbar)
+    assert window.game_list.canvas.winfo_width() == width  # rows stay where they are
+    search(window, "")
+    window.update()
+    assert shown(window.game_list.scrollbar)
+
+
+# ----- Info icons and dropdowns ---------------------------------------------------------
+
+@pytest.mark.parametrize("name,expected", [("method", "Hook file"), ("config", "logging")])
+def test_info_icon_opens_and_closes_its_popup(open_app, name, expected):
+    window = open_app()
+    reveal(window)
+    button, popup = getattr(window, f"{name}_info_btn"), getattr(window, f"{name}_info")
+    button.invoke()
+    pump(window, lambda: popup.alpha == 1)
+    assert expected in " ".join(w.cget("text") for w in _all_widgets(popup.window) if isinstance(w, tkinter.Label))
+    window.count_label._label.event_generate("<Button-1>")  # anywhere else in the window
+    assert popup.window is not None  # fading, not gone at once
+    pump(window, lambda: popup.window is None)
+    button.invoke()
+    button.invoke()
+    pump(window, lambda: popup.window is None)
+
+
+def test_clicking_inside_a_popup_keeps_it_open(open_app):
+    window = open_app()
+    reveal(window)
+    window.method_info_btn.invoke()
+    pump(window, lambda: window.method_info.alpha == 1)
+    for widget in _all_widgets(window.method_info.window):
+        widget.event_generate("<Button-1>")
+    pump_for(window, 0.3)
+    assert window.method_info.alpha == 1
+
+
+def test_only_the_icons_open_the_explanations(open_app):
+    window = open_app(patch_method="hook")
+    reveal(window)
+    for widget in (window.method_menu, window.hook_file_menu, window.method_hint, window.config_cb):
+        for part in (widget, *_all_widgets(widget)):
+            part.event_generate("<Enter>")
+    pump_for(window, 0.8)
+    assert not [w for w in _all_widgets(window) if isinstance(w, tkinter.Toplevel)]
+
+
+def pump_for(window, seconds):
+    end = time.monotonic() + seconds
+    pump(window, lambda: time.monotonic() > end)
+
+
+def test_click_that_closes_a_dropdown_does_not_reopen_it(open_app, monkeypatch):
+    window = open_app()
+    reveal(window)
+    opened = []
+    menu = window.method_menu
+    monkeypatch.setattr(menu._dropdown_menu, "open", lambda x, y: opened.append(1))
+    menu._canvas.event_generate("<Button-1>")
+    pump(window, lambda: opened)
+    menu._canvas.event_generate("<Button-1>")  # Windows closed the menu, then delivers the click
+    pump_for(window, 0.3)
+    assert len(opened) == 1
+    menu._canvas.event_generate("<Button-1>")
+    pump(window, lambda: len(opened) == 2)
+
+
+def test_a_new_search_starts_at_the_top(open_app, games):
+    window = open_app(games(30))
+    reveal(window)
+    window.game_list.scroll_to(2000)
+    search(window, "G")  # matches everything
+    assert window.game_list.canvas.canvasy(0) == 0
