@@ -12,6 +12,7 @@ import core
 import images
 from app import App, Job
 from conftest import SMOKE, X64, make_pe, valve
+from online import OnlineInfo
 
 pytestmark = [pytest.mark.usefixtures("smoke"), pytest.mark.ui]
 
@@ -36,8 +37,31 @@ def dialogs(monkeypatch):
     return Dialogs(monkeypatch)
 
 
+class FakeOnline:
+    """Knows every game by app ID; unlisted ones are plain single-player games."""
+
+    def __init__(self):
+        self.infos, self.prefetched = {}, []
+
+    def prefetch(self, appids):
+        self.prefetched += appids
+
+    def cached(self, appid, files):
+        return self.infos.get(appid, OnlineInfo(tuple(files), False, True))
+
+    def check(self, games, timeout):
+        return [self.cached(*game) for game in games]
+
+
 @pytest.fixture
-def open_app(tmp_path, monkeypatch, dialogs):
+def online_info(monkeypatch):
+    fake = FakeOnline()
+    monkeypatch.setattr(app_module, "OnlineChecker", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def open_app(tmp_path, monkeypatch, dialogs, online_info):
     monkeypatch.setattr(core, "STATE_FILE", tmp_path / "state.json")
     monkeypatch.setattr(images, "CACHE_DIR", tmp_path / "images")
     monkeypatch.setattr(images, "download_header", lambda appid: None)
@@ -356,3 +380,88 @@ def test_settings_dialog_buttons(open_app, games, monkeypatch, tmp_path):
     assert open_and("change_btn", "save_btn") == str(tmp_path / "picked.exe")
     assert open_and("change_btn", "auto_btn", "save_btn") == ""
     assert open_and("save_btn") is None  # nothing changed
+
+
+# ----- Online game warning --------------------------------------------------------
+
+EAC = OnlineInfo(("Easy Anti-Cheat",), True, True)
+ONLINE = OnlineInfo((), True, True)
+UNKNOWN = OnlineInfo((), False, False)
+
+
+@pytest.fixture
+def mixed_games(games, online_info):
+    """G0 single-player, G1 anti-cheat, G2 could not be checked."""
+    batch = games(3)
+    for i, game in enumerate(batch):
+        game.appid = str(i)
+    online_info.infos = {"1": EAC, "2": UNKNOWN}
+    return batch
+
+
+@pytest.mark.parametrize("answer,patched", [
+    ("patch", [True, True, True]), ("skip", [True, False, False]), (None, [False] * 3)])
+def test_warning_answer_decides_what_is_patched(open_app, mixed_games, monkeypatch, answer, patched):
+    asked = []
+    monkeypatch.setattr(app_module, "ask_online_warning", lambda _p, flagged: asked.append(flagged) or answer)
+    window = open_app(mixed_games)
+    window._on_patch()
+    idle(window)
+    assert asked == [[("G1", EAC), ("G2", UNKNOWN)]]
+    assert [g.status() == core.STATUS_PATCHED for g in mixed_games] == patched
+
+
+def test_no_warning_for_single_player_games_or_revert(open_app, mixed_games, monkeypatch):
+    monkeypatch.setattr(app_module, "ask_online_warning", lambda *_: pytest.fail("should not ask"))
+    window = open_app(mixed_games[:1])
+    window._on_patch()
+    idle(window)
+    window._on_revert()
+    idle(window)
+    assert mixed_games[0].status() == core.STATUS_UNPATCHED
+
+
+def test_files_in_the_game_folder_trigger_the_warning(open_app, games, monkeypatch):
+    asked = []
+    monkeypatch.setattr(app_module, "ask_online_warning", lambda _p, flagged: asked.append(flagged))
+    batch = games(1, **{"EasyAntiCheat/x": b""})
+    batch[0].exe_path = ""  # never scanned, e.g. saved by v1.1
+    window = open_app(batch)
+    window._on_patch()
+    idle(window)
+    assert asked[0][0][1].anticheat == ("Easy Anti-Cheat",)
+
+
+def test_games_are_looked_up_ahead_of_time(open_app, games, online_info, monkeypatch):
+    batch = games(1)
+    batch[0].appid = "5"
+    window = open_app(batch)
+    assert online_info.prefetched == ["5"]
+    hit = core.ScanHit(dll=core.Path(games(2)[1].path), appid="6", name="G1")
+    window._scan_finished([hit])
+    assert online_info.prefetched == ["5", "6"]
+
+
+@pytest.mark.parametrize("press,answer", [
+    ("patch_btn", "patch"), ("skip_btn", "skip"), ("cancel_btn", None), (None, None)])
+def test_warning_dialog_buttons(open_app, press, answer):
+    from dialogs import OnlineWarningDialog
+    window = open_app()
+    dialog = OnlineWarningDialog(window, [("Apex", EAC), ("Mystery", UNKNOWN)])
+
+    def act():
+        getattr(dialog, press).invoke() if press else dialog.destroy()
+
+    window.after(100, act)
+    assert dialog.ask() == answer
+
+
+def test_settings_show_the_online_details(open_app, games, online_info, monkeypatch):
+    batch = games(1)
+    batch[0].appid = "1"
+    online_info.infos = {"1": EAC}
+    seen = []
+    monkeypatch.setattr(app_module, "ask_game_settings", lambda _p, _g, text: seen.append(text))
+    window = open_app(batch)
+    window._open_settings(next(iter(window.rows.values())))
+    assert seen == ["Uses anti-cheat (Easy Anti-Cheat)"]

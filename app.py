@@ -55,8 +55,9 @@ from core import (
     scan_for_steam_apis,
     steam_dll_for,
 )
-from dialogs import ask_game_settings
+from dialogs import ask_game_settings, ask_online_warning
 from game_files import HOOK_VALID_NAMES, GameFiles, walk_game
+from online import OnlineChecker, OnlineInfo
 from pe import file_version
 from theme import (
     COLOR_BG,
@@ -102,6 +103,8 @@ else:
 
 
 HOOK_FILE_AUTO = "Auto"
+# How long Patch waits for anti-cheat lookups that aren't cached yet.
+ONLINE_CHECK_SECONDS = 15.0
 
 
 class Job(Enum):
@@ -512,10 +515,13 @@ class App(RootCls):
         # put functions here and the UI thread runs them.
         self._ui_queue: queue.SimpleQueue = queue.SimpleQueue()
 
+        self._online = OnlineChecker()
+
         self._build_ui()
 
         for g in self.state_obj.games:
             self._add_game(g, persist=False)
+        self._look_up_online(self.state_obj.games)
         if self._state_warning:
             self.log(self._state_warning)
             self._set_status("The saved game list was damaged - see Activity log.")
@@ -1260,6 +1266,7 @@ class App(RootCls):
         def done(result):
             games, skipped = result
             added = sum(self._add_game(game) for game in games)
+            self._look_up_online(games)
             if added:
                 self.log(f"Added {added} game(s).")
             for line in skipped:
@@ -1267,6 +1274,10 @@ class App(RootCls):
             self._set_status(f"{added} game(s) added.")
 
         self._start_job(Job.SCAN, "Reading game folders…", work, done)
+
+    def _look_up_online(self, games):
+        """Check for anti-cheat in the background, so Patch doesn't have to wait."""
+        self._online.prefetch([game.appid for game in games if game.appid])
 
     def _steam_dlls_at(self, path: Path) -> tuple[list[Path], str | None]:
         """Returns (DLLs to add, reason if there are none)."""
@@ -1318,6 +1329,7 @@ class App(RootCls):
             else:
                 self.rows[self._row_key(game.path)].update_details(game)
         self._save()
+        self._look_up_online(hits)
         outcome = "Scan cancelled" if self._cancel.is_set() else "Scan complete"
         self._set_status(f"{outcome} - {added} new game(s) added, {len(hits)} total found.")
         self.log(f"Auto-scan: {added} added, {len(hits)} discovered.")
@@ -1361,17 +1373,28 @@ class App(RootCls):
             for row in rows:
                 if self._cancel.is_set():
                     break
-                exe_known = row.game.exe_confirmed and Path(row.game.exe_path).is_file()
-                if method == METHOD_HOOK and not exe_known:
-                    walks[row] = locate_game_files(row.game)
-            return walks
+                game = row.game
+                if method == METHOD_HOOK:
+                    known = game.exe_confirmed and Path(game.exe_path).is_file()
+                else:
+                    known = bool(game.exe_path or game.hook_path)
+                if not known:
+                    walks[row] = locate_game_files(game)
+            infos = self._online.check(
+                [(row.game.appid, row.game.anticheat) for row in rows], ONLINE_CHECK_SECONDS,
+            )
+            return walks, dict(zip(rows, infos))
 
         self._start_job(
             Job.PATCH, "Checking the selected games…", work,
-            lambda walks: self._patch_checked(rows, method, walks),
+            lambda found: self._patch_checked(rows, method, *found),
         )
 
-    def _patch_checked(self, rows: list[GameRow], method: str, walks: dict[GameRow, GameFiles]):
+    def _patch_checked(
+        self, rows: list[GameRow], method: str,
+        walks: dict[GameRow, GameFiles], infos: dict[GameRow, OnlineInfo],
+    ):
+        rows = self._warn_about_online(rows, infos)
         hook_file = self._chosen_hook_file()
         if method == METHOD_HOOK:
             rows = self._ask_missing_exes(rows)
@@ -1391,6 +1414,19 @@ class App(RootCls):
             self._log_async(f"Patched: {row.game.name} via {row.game.installed_as()}")
 
         self._run_bulk(rows, "Patch", patch)
+
+    def _warn_about_online(self, rows: list[GameRow], infos: dict[GameRow, OnlineInfo]) -> list[GameRow]:
+        """Returns the rows the user still wants to patch."""
+        flagged = [row for row in rows if infos[row].reason() or not infos[row].checked]
+        if not flagged:
+            return rows
+        answer = ask_online_warning(self, [(row.game.name, infos[row]) for row in flagged])
+        if answer == "patch":
+            return rows
+        if answer == "skip":
+            self.log(f"Skipped {len(flagged)} game(s) because of the online warning.")
+            return [row for row in rows if row not in flagged]
+        return []
 
     def _ask_missing_exes(self, rows: list[GameRow]) -> list[GameRow]:
         """Ask for each .exe we could not find. Returns the rows to continue with."""
@@ -1486,7 +1522,12 @@ class App(RootCls):
         if self._is_busy():
             return
         game = row.game
-        choice = ask_game_settings(self, game, "Not checked")
+        info = self._online.cached(game.appid, game.anticheat)
+        if info.reason():
+            online_text = f"Uses {info.reason()}"
+        else:
+            online_text = "No anti-cheat or online features found" if info.checked else "Not checked yet"
+        choice = ask_game_settings(self, game, online_text)
         if choice is None:
             return
         if choice:
