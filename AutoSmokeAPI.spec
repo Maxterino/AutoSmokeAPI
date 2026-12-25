@@ -2,7 +2,6 @@
 # PyInstaller spec. Build with: pyinstaller AutoSmokeAPI.spec --clean --noconfirm
 # (or just run build.bat).
 
-import sys
 from pathlib import Path
 
 block_cipher = None
@@ -12,6 +11,8 @@ ROOT = Path('.').resolve()
 datas = [
     (str(ROOT / 'SmokeAPI'), 'SmokeAPI'),
     (str(ROOT / 'logo'), 'logo'),
+    (str(ROOT / 'data'), 'data'),
+    (str(ROOT / 'LICENSE'), '.'),
 ]
 
 # Pull in CTk's bundled assets/themes/fonts and tkinterdnd2's tkdnd binaries.
@@ -44,6 +45,11 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+# This is a Windows build: leave out the Linux/macOS libraries that SmokeAPI and
+# tkinterdnd2 ship alongside the Windows ones.
+a.datas = [entry for entry in a.datas if not entry[0].endswith(('.so', '.dylib'))]
+a.binaries = [entry for entry in a.binaries if not entry[0].endswith(('.so', '.dylib'))]
+
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(

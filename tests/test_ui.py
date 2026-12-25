@@ -1,0 +1,648 @@
+"""Drives the real window, hidden, with dialogs and the network replaced."""
+import threading
+import time
+import tkinter
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+import customtkinter as ctk
+
+import app as app_module
+import core
+import images
+from app import App, Job, fit_window
+from conftest import SMOKE, X64, make_pe, valve
+from online import OnlineInfo
+
+pytestmark = [pytest.mark.usefixtures("smoke"), pytest.mark.ui]
+
+EXE = make_pe(X64, imports=["version.dll", "winhttp.dll", "winmm.dll"])
+
+
+class Dialogs:
+    """Records message boxes and answers yes unless told otherwise."""
+
+    def __init__(self, monkeypatch):
+        self.shown, self.answer = [], True
+        for kind in ("askyesno", "showinfo", "showwarning", "showerror"):
+            monkeypatch.setattr(app_module.messagebox, kind, self._record)
+
+    def _record(self, title, message, **_):
+        self.shown.append((title, message))
+        return self.answer
+
+
+@pytest.fixture
+def dialogs(monkeypatch):
+    return Dialogs(monkeypatch)
+
+
+class FakeOnline:
+    """Knows every game by app ID; unlisted ones are plain single-player games."""
+
+    def __init__(self):
+        self.infos, self.prefetched = {}, []
+
+    def prefetch(self, appids):
+        self.prefetched += appids
+
+    def cached(self, appid, files):
+        return self.infos.get(appid, OnlineInfo(tuple(files), False, True))
+
+    def check(self, games, timeout):
+        return [self.cached(*game) for game in games]
+
+
+@pytest.fixture
+def online_info(monkeypatch):
+    fake = FakeOnline()
+    monkeypatch.setattr(app_module, "OnlineChecker", lambda: fake)
+    return fake
+
+
+@pytest.fixture
+def open_app(tmp_path, monkeypatch, dialogs, online_info):
+    monkeypatch.setattr(core, "STATE_FILE", tmp_path / "state.json")
+    monkeypatch.setattr(images, "CACHE_DIR", tmp_path / "images")
+    monkeypatch.setattr(images, "download_header", lambda appid: None)
+    monkeypatch.setattr(app_module, "latest_release", lambda repo: None)
+    monkeypatch.setattr(App, "_raise_window", lambda self: None)
+    windows = []
+
+    def build(games=(), **settings):
+        if games or settings:
+            core.save_state(core.AppState(games=list(games), **settings))
+        window = App()
+        window.withdraw()
+        windows.append(window)
+        return window
+
+    yield build
+    for window in windows:
+        if exists(window):
+            window.destroy()
+
+
+def exists(window):
+    try:
+        return bool(window.winfo_exists())
+    except Exception:
+        return False
+
+
+def pump(window, until, timeout=8.0):
+    end = time.monotonic() + timeout
+    while not until():
+        assert time.monotonic() < end, "timed out"
+        try:
+            window.update()
+        except tkinter.TclError:
+            assert not exists(window)  # it closed itself
+        time.sleep(0.005)
+
+
+def idle(window):
+    pump(window, lambda: window._job == Job.NONE)
+
+
+def log_of(window):
+    return window.log_text.get("1.0", "end")
+
+
+@pytest.fixture
+def games(make_game):
+    def build(count=2, **extra):
+        out = []
+        for i in range(count):
+            root = make_game({"Game.exe": EXE, "steam_api64.dll": valve("1"), **extra}, name=f"G{i}")
+            out.append(core.Game(path=str(root / "steam_api64.dll"), name=f"G{i}", exe_path=str(root / "Game.exe")))
+        return out
+    return build
+
+
+@pytest.fixture
+def paused_patch(monkeypatch):
+    """patch_game waits for .go before each game; .started counts games begun."""
+    real, control = app_module.patch_game, SimpleNamespace(go=threading.Semaphore(0), started=[])
+
+    def patch(game, **kw):
+        control.started.append(game.name)
+        assert control.go.acquire(timeout=8)
+        real(game, **kw)
+
+    monkeypatch.setattr(app_module, "patch_game", patch)
+    return control
+
+
+def test_every_control_is_disabled_while_patching(open_app, games, paused_patch):
+    window = open_app(games(2))
+    window._on_patch()
+    pump(window, lambda: paused_patch.started)
+    controls = window.job_controls()
+    assert {"disabled"} == {str(w.cget("state")) for w in controls}
+    assert window.scan_btn in controls and window.update_btn in controls and window.remove_all_btn in controls
+
+    window._remove_game(next(iter(window.rows)))
+    window._on_remove_all()
+    window._on_patch()
+    row = next(iter(window.rows.values()))
+    row._toggle_selected()
+    assert row.selected.get() is True
+    window._add_paths([games(3)[2].path])
+    assert len(window.rows) == 2
+    assert "busy" in log_of(window).lower()
+
+    paused_patch.go.release(2)
+    idle(window)
+    assert paused_patch.started == ["G0", "G1"]
+    assert {"normal"} == {str(w.cget("state")) for w in controls}
+
+
+def test_only_cancel_works_during_a_scan(open_app, games, monkeypatch):
+    window = open_app(games(1))
+    release = threading.Event()
+
+    def scan(libraries, on_progress, cancel_check):
+        while not cancel_check():
+            assert not release.wait(0.01)
+        return [core.ScanHit(dll=core.Path(g.path), appid="", name=g.name) for g in games(3)[1:]]
+
+    monkeypatch.setattr(app_module, "find_all_steamapps", lambda: [core.Path("x")])
+    monkeypatch.setattr(app_module, "scan_for_steam_apis", scan)
+    window._on_scan_steam()
+    assert window._job == Job.SCAN
+    assert (window.scan_btn.cget("text"), str(window.scan_btn.cget("state"))) == ("Cancel scan", "normal")
+    assert str(window.patch_btn.cget("state")) == "disabled"
+    window._on_scan_steam()
+    idle(window)
+    assert window.scan_btn.cget("text") == "Auto-scan Steam"
+    assert [r.game.name for r in window.rows.values()] == ["G0", "G1", "G2"]
+
+
+def test_closing_finishes_the_current_game_and_saves(open_app, games, paused_patch):
+    batch = games(3)
+    window = open_app(batch)
+    window._on_patch()
+    pump(window, lambda: paused_patch.started)
+    window._on_close()
+    window.update()
+    assert exists(window)
+    assert "Finishing" in window.status_label.cget("text")
+    paused_patch.go.release(3)
+    pump(window, lambda: not exists(window))
+    assert paused_patch.started == ["G0"]
+    assert [g.status() for g in batch] == [core.STATUS_PATCHED, core.STATUS_UNPATCHED, core.STATUS_UNPATCHED]
+    assert len(core.load_state()[0].games) == 3
+
+
+def test_state_is_saved_after_every_game(open_app, games, paused_patch):
+    window = open_app(games(2), patch_method="hook")
+    window._on_patch()
+    paused_patch.go.release()
+    pump(window, lambda: len(paused_patch.started) == 2)
+    pump(window, lambda: core.load_state()[0].games[0].hook_path.endswith("version.dll"))
+    assert core.load_state()[0].games[1].hook_path == ""
+    paused_patch.go.release()
+    idle(window)
+
+
+def test_failed_worker_never_leaves_controls_stuck(open_app, monkeypatch):
+    window = open_app()
+
+    def boom(*_, **__):
+        raise RuntimeError("surprise")
+
+    monkeypatch.setattr(app_module, "install_release", boom)
+    window._smokeapi_release = app_module.ReleaseInfo("v9", "u", "h", None)
+    window._on_update_smokeapi()
+    idle(window)
+    assert {"normal"} == {str(w.cget("state")) for w in window.job_controls()}
+    assert "Updating" not in window.update_btn.cget("text")
+    assert "surprise" in log_of(window)
+
+
+def test_one_failing_game_does_not_stop_the_others(open_app, games, dialogs):
+    batch = games(2)
+    core.Path(batch[0].path).unlink()
+    window = open_app(batch)
+    window._on_patch()
+    idle(window)
+    assert batch[1].status() == core.STATUS_PATCHED
+    assert "ERROR (G0)" in log_of(window)
+    assert "1 failed" in window.status_label.cget("text")
+
+
+def test_all_images_appear_at_launch(open_app, games, tmp_path, monkeypatch):
+    picture = tmp_path / "x.jpg"
+    Image.new("RGB", (460, 215)).save(picture)
+    monkeypatch.setattr(images, "download_header", lambda appid: time.sleep(0.02) or picture)
+    batch = games(60)
+    for i, game in enumerate(batch):
+        game.appid = str(i + 1)
+    window = open_app(batch)
+    pump(window, lambda: all(r._thumb_image for r in window.rows.values()))
+
+
+def test_dropped_folder_is_searched_and_rejections_are_explained(open_app, make_game, tmp_path):
+    window = open_app()
+    root = make_game({"Game.exe": EXE, "bin/steam_api64.dll": valve("1")}, name="My Game")
+    (tmp_path / "note.txt").write_text("x")
+    (tmp_path / "empty dir").mkdir()
+    window._on_drop(SimpleNamespace(data="{%s} {%s} %s {%s}" % (
+        root, tmp_path / "empty dir", (tmp_path / "note.txt").as_posix(), root / "bin" / "steam_api64.dll")))
+    idle(window)
+    assert [r.game.name for r in window.rows.values()] == ["My Game"]
+    assert next(iter(window.rows.values())).game.exe_path.endswith("Game.exe")
+    text = log_of(window)
+    assert "note.txt" in text and "empty dir" in text and "Added 1 game" in text
+
+
+def test_backup_file_is_added_under_its_real_name(open_app, make_game):
+    window = open_app()
+    root = make_game({"steam_api64.dll": SMOKE[X64], "steam_api64_o.dll": valve("1")})
+    window._add_paths([str(root / "steam_api64_o.dll"), str(root / "steam_api64.dll")])
+    idle(window)
+    assert [core.Path(r.game.path).name for r in window.rows.values()] == ["steam_api64.dll"]
+
+
+def test_state_problems_are_shown(open_app, tmp_path, monkeypatch):
+    (tmp_path / "state.json").write_bytes(b"{half")
+    window = open_app()
+    assert "damaged" in log_of(window)
+    monkeypatch.setattr(app_module, "save_state", lambda _s: "Could not save: read-only")
+    window._save()
+    window._save()
+    assert log_of(window).count("read-only") == 1
+
+
+# ----- Hook file and .exe choice (issue #1) ------------------------------------
+
+@pytest.mark.parametrize("method,visible,hint", [("proxy", False, "Hook mode"), ("hook", True, "hook file")])
+def test_method_row_matches_the_saved_method_at_startup(open_app, method, visible, hint):
+    window = open_app(patch_method=method)
+    assert bool(window.hook_file_box.grid_info()) is visible
+    assert hint in window.method_hint.cget("text")
+
+
+def test_switching_method_shows_the_hook_file_menu(open_app):
+    window = open_app()
+    window.method_var.set("Hook")
+    window._on_method_change()
+    assert window.hook_file_box.grid_info()
+    window.method_var.set("Proxy")
+    window._on_method_change()
+    assert not window.hook_file_box.grid_info()
+
+
+@pytest.mark.parametrize("choice,installed", [("Auto", "version.dll"), ("winhttp.dll", "winhttp.dll")])
+def test_chosen_hook_file_is_used_and_remembered(open_app, games, choice, installed):
+    batch = games(1)
+    window = open_app(batch, patch_method="hook")
+    window.hook_file_var.set(choice)
+    window._on_hook_file_change()
+    window._on_patch()
+    idle(window)
+    root = core.Path(batch[0].path).parent
+    assert (root / installed).read_bytes() == SMOKE[X64]
+    row = next(iter(window.rows.values()))
+    assert f"hook ({installed})" in row.method_chip.cget("text")
+    window._on_close()
+    assert open_app().hook_file_var.get() == choice
+
+
+@pytest.mark.parametrize("method,hook_file,expected,unexpected", [
+    ("proxy", "", "_o.dll", ".exe"),
+    ("hook", "", ".exe", "_o.dll"),
+    ("hook", "winmm.dll", "winmm.dll", "version.dll"),
+])
+def test_confirmation_describes_the_chosen_method(open_app, games, dialogs, method, hook_file, expected, unexpected):
+    window = open_app(games(1), patch_method=method, hook_file=hook_file)
+    dialogs.answer = False
+    window._on_patch()
+    assert window._job == Job.NONE
+    message = dialogs.shown[-1][1]
+    assert expected in message and unexpected not in message
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_existing_file_is_named_before_it_is_replaced(open_app, games, dialogs, monkeypatch, replace):
+    own = make_pe(tag=b"own")
+    batch = games(1, **{"version.dll": own}) + games(2)[1:]
+    window = open_app(batch, patch_method="hook", hook_file="version.dll")
+    monkeypatch.setattr(app_module.messagebox, "askyesno",
+                        lambda title, message, **_: dialogs.shown.append((title, message)) or
+                        (replace if "backed up" in message else True))
+    window._on_patch()
+    idle(window)
+    question = next(m for _, m in dialogs.shown if "backed up" in m)
+    assert "G0" in question and "version.dll" in question and "G1" not in question
+    first, second = (core.Path(g.path).parent / "version.dll" for g in batch)
+    assert first.read_bytes() == (SMOKE[X64] if replace else own)
+    assert second.read_bytes() == SMOKE[X64]
+
+
+def test_chosen_exe_survives_a_restart(open_app, games, monkeypatch):
+    batch = games(1, **{"tools/other.exe": EXE})
+    window = open_app(batch)
+    other = str(core.Path(batch[0].path).parent / "tools" / "other.exe")
+    monkeypatch.setattr(app_module, "ask_game_settings", lambda *_: other)
+    window._open_settings(next(iter(window.rows.values())))
+    idle(window)
+    window._on_close()
+    game = core.load_state()[0].games[0]
+    assert (game.exe_path, game.exe_confirmed) == (other, True)
+
+
+def test_going_back_to_the_automatic_exe(open_app, games, monkeypatch):
+    batch = games(1, **{"tools/other.exe": EXE})
+    batch[0].exe_path, batch[0].exe_confirmed = "x", True
+    window = open_app(batch)
+    monkeypatch.setattr(app_module, "ask_game_settings", lambda *_: "")
+    row = next(iter(window.rows.values()))
+    window._open_settings(row)
+    idle(window)
+    assert (core.Path(row.game.exe_path).name, row.game.exe_confirmed) == ("Game.exe", False)
+
+
+def test_settings_dialog_buttons(open_app, games, monkeypatch, tmp_path):
+    import dialogs as dialogs_module
+    window = open_app(games(1))
+    game = next(iter(window.rows.values())).game
+
+    def open_and(*presses):
+        dialog = dialogs_module.GameSettingsDialog(window, game, "online features")
+        for name in presses:
+            getattr(dialog, name).invoke()
+        return dialog.result
+
+    monkeypatch.setattr(dialogs_module.filedialog, "askopenfilename", lambda **_: str(tmp_path / "picked.exe"))
+    assert open_and("cancel_btn") is None
+    assert open_and("change_btn", "save_btn") == str(tmp_path / "picked.exe")
+    assert open_and("change_btn", "auto_btn", "save_btn") == ""
+    assert open_and("save_btn") is None  # nothing changed
+
+
+# ----- Online game warning --------------------------------------------------------
+
+EAC = OnlineInfo(("Easy Anti-Cheat",), True, True)
+ONLINE = OnlineInfo((), True, True)
+UNKNOWN = OnlineInfo((), False, False)
+
+
+@pytest.fixture
+def mixed_games(games, online_info):
+    """G0 single-player, G1 anti-cheat, G2 could not be checked."""
+    batch = games(3)
+    for i, game in enumerate(batch):
+        game.appid = str(i)
+    online_info.infos = {"1": EAC, "2": UNKNOWN}
+    return batch
+
+
+@pytest.mark.parametrize("answer,patched", [
+    ("patch", [True, True, True]), ("skip", [True, False, False]), (None, [False] * 3)])
+def test_warning_answer_decides_what_is_patched(open_app, mixed_games, monkeypatch, answer, patched):
+    asked = []
+    monkeypatch.setattr(app_module, "ask_online_warning", lambda _p, flagged: asked.append(flagged) or answer)
+    window = open_app(mixed_games)
+    window._on_patch()
+    idle(window)
+    assert asked == [[("G1", EAC), ("G2", UNKNOWN)]]
+    assert [g.status() == core.STATUS_PATCHED for g in mixed_games] == patched
+
+
+def test_no_warning_for_single_player_games_or_revert(open_app, mixed_games, monkeypatch):
+    monkeypatch.setattr(app_module, "ask_online_warning", lambda *_: pytest.fail("should not ask"))
+    window = open_app(mixed_games[:1])
+    window._on_patch()
+    idle(window)
+    window._on_revert()
+    idle(window)
+    assert mixed_games[0].status() == core.STATUS_UNPATCHED
+
+
+def test_files_in_the_game_folder_trigger_the_warning(open_app, games, monkeypatch):
+    asked = []
+    monkeypatch.setattr(app_module, "ask_online_warning", lambda _p, flagged: asked.append(flagged))
+    batch = games(1, **{"EasyAntiCheat/x": b""})
+    batch[0].exe_path = ""  # never scanned, e.g. saved by v1.1
+    window = open_app(batch)
+    window._on_patch()
+    idle(window)
+    assert asked[0][0][1].anticheat == ("Easy Anti-Cheat",)
+
+
+def test_games_are_looked_up_ahead_of_time(open_app, games, online_info, monkeypatch):
+    batch = games(1)
+    batch[0].appid = "5"
+    window = open_app(batch)
+    assert online_info.prefetched == ["5"]
+    hit = core.ScanHit(dll=core.Path(games(2)[1].path), appid="6", name="G1")
+    window._scan_finished([hit])
+    assert online_info.prefetched == ["5", "6"]
+
+
+@pytest.mark.parametrize("press,answer", [
+    ("patch_btn", "patch"), ("skip_btn", "skip"), ("cancel_btn", None), (None, None)])
+def test_warning_dialog_buttons(open_app, press, answer):
+    from dialogs import OnlineWarningDialog
+    window = open_app()
+    dialog = OnlineWarningDialog(window, [("Apex", EAC), ("Mystery", UNKNOWN)])
+
+    def act():
+        getattr(dialog, press).invoke() if press else dialog.destroy()
+
+    window.after(100, act)
+    assert dialog.ask() == answer
+
+
+def test_settings_show_the_online_details(open_app, games, online_info, monkeypatch):
+    batch = games(1)
+    batch[0].appid = "1"
+    online_info.infos = {"1": EAC}
+    seen = []
+    monkeypatch.setattr(app_module, "ask_game_settings", lambda _p, _g, text: seen.append(text))
+    window = open_app(batch)
+    window._open_settings(next(iter(window.rows.values())))
+    assert seen == ["Uses anti-cheat (Easy Anti-Cheat)"]
+
+
+# ----- Display scaling and colours -------------------------------------------------
+
+SCREENS = [((0, 0, 1920, 1032), s) for s in (1.0, 1.25, 1.5, 1.75, 2.0)]
+SCREENS += [((0, 0, 1366, 728), s) for s in (1.0, 1.25, 1.5)]
+SCREENS += [((80, 40, 2560, 1440), 1.0)]  # taskbar on the left and top
+
+
+@pytest.mark.parametrize("work_area,scaling", SCREENS)
+def test_window_fits_the_work_area(work_area, scaling):
+    left, top, right, bottom = work_area
+    fit = fit_window(work_area, scaling)
+    assert fit.min_width <= fit.width and fit.min_height <= fit.height
+    assert fit.x >= left and fit.y >= top
+    assert fit.x + fit.width * scaling <= right
+    assert fit.y + (fit.height + 32) * scaling <= bottom  # 32: title bar
+
+
+def test_window_keeps_its_normal_size_when_there_is_room():
+    fit = fit_window((0, 0, 1920, 1032), 1.0)
+    assert (fit.width, fit.height, fit.min_width, fit.min_height) == (720, 900, 640, 560)
+    assert fit.x == 600
+
+
+@pytest.mark.parametrize("scaling", [1.0, 1.5])
+def test_everything_has_room_at_the_requested_size(open_app, monkeypatch, scaling):
+    monkeypatch.setattr(ctk.ScalingTracker, "get_window_dpi_scaling", classmethod(lambda cls, w: scaling))
+    monkeypatch.setattr(app_module, "work_area", lambda _w: (0, 0, 1920, 1032))
+    requested = []
+    real = App.geometry
+    monkeypatch.setattr(App, "geometry", lambda self, g=None: requested.append(g) or real(self, g))
+    window = open_app(patch_method="hook")
+    window.update_idletasks()
+    fit = fit_window((0, 0, 1920, 1032), scaling)
+    assert f"{fit.width}x{fit.height}+{fit.x}+{fit.y}" in requested
+    sections = [w for w in window.pack_slaves() if w is not window.games_section]
+    fixed = sum(w.winfo_reqheight() + sum(_pad(w)) for w in sections) / scaling
+    assert fit.height - fixed >= 120  # at least one game stays visible
+
+
+def _pad(widget):
+    pady = widget.pack_info()["pady"]
+    return pady if isinstance(pady, tuple) else (pady, pady)
+
+
+def _luminance(rgb):
+    channels = [c / 65535 for c in rgb]
+    r, g, b = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(window, a, b):
+    hi, lo = sorted((_luminance(window.winfo_rgb(c)) for c in (a, b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _all_widgets(widget):
+    for child in widget.winfo_children():
+        yield child
+        yield from _all_widgets(child)
+
+
+@pytest.mark.parametrize("mode,index", [("light", 0), ("dark", 1)])
+def test_all_text_is_readable(open_app, games, online_info, mode, index):
+    from dialogs import GameSettingsDialog, OnlineWarningDialog
+    batch = games(4)
+    core.patch_game(batch[1])
+    core.Path(batch[2].path).unlink()
+    core.backup_path_for(core.Path(batch[3].path)).write_bytes(valve("2"))
+    core.Path(batch[3].path).write_bytes(make_pe(tag=b"other"))
+    window = open_app(batch, appearance_mode=mode, patch_method="hook")
+    window.update_btn.pack()
+    dialogs_open = [GameSettingsDialog(window, batch[0], "x"), OnlineWarningDialog(window, [("A", EAC), ("B", ONLINE)])]
+
+    def pick(color):
+        return color[index] if isinstance(color, (list, tuple)) else color
+
+    checked, bad = 0, []
+    for widget in [w for top in (window, *dialogs_open) for w in _all_widgets(top)]:
+        if not isinstance(widget, (ctk.CTkLabel, ctk.CTkButton, ctk.CTkCheckBox, ctk.CTkOptionMenu, ctk.CTkTextbox)):
+            continue
+        behind = pick(widget.cget("bg_color"))
+        surface = pick(widget.cget("fg_color"))
+        if surface == "transparent" or isinstance(widget, ctk.CTkCheckBox):
+            surface = behind
+        pairs = [(pick(widget.cget("text_color")), surface)]
+        if isinstance(widget, ctk.CTkCheckBox):
+            pairs.append((pick(widget.cget("checkmark_color")), pick(widget.cget("fg_color"))))
+        if isinstance(widget, ctk.CTkOptionMenu):  # its arrow is drawn in the text colour
+            pairs.append((pick(widget.cget("text_color")), pick(widget.cget("button_color"))))
+        for text, background in pairs:
+            checked += 1
+            ratio = _contrast(window, text, background)
+            if ratio < 4.5:
+                label = widget.cget("text") if not isinstance(widget, (ctk.CTkTextbox, ctk.CTkOptionMenu)) else ""
+                bad.append((type(widget).__name__, label, text, background, round(ratio, 2)))
+    assert checked > 40
+    assert not bad
+
+
+# ----- Update checks ------------------------------------------------------------------
+
+@pytest.fixture
+def releases(monkeypatch):
+    """releases[repo] = tag, or missing if the check fails. Waits until both were asked."""
+    tags, asked = {}, []
+
+    def latest(repo):
+        asked.append(repo)
+        return app_module.ReleaseInfo(tags[repo], "https://z", "https://evil.example", None) if repo in tags else None
+
+    def install(window):
+        monkeypatch.setattr(app_module, "latest_release", latest)
+        pump(window, lambda: len(asked) == 2 and window._ui_queue.empty())
+        window.update()
+
+    return SimpleNamespace(tags=tags, asked=asked, wait=install)
+
+
+APP, SMOKEAPI = "Maxterino/AutoSmokeAPI", "acidicoala/SmokeAPI"
+
+
+def shown(widget):
+    return bool(widget.winfo_manager())
+
+
+@pytest.mark.parametrize("tag,visible", [
+    ("v99.0.0", True), (f"v{app_module.APP_VERSION}", False), ("v0.1.0", False), (None, False)])
+def test_app_update_notice(open_app, releases, monkeypatch, tag, visible):
+    if tag:
+        releases.tags[APP] = tag
+    opened = []
+    monkeypatch.setattr(app_module.webbrowser, "open", opened.append)
+    window = open_app()
+    releases.wait(window)
+    assert set(releases.asked) == {APP, SMOKEAPI}
+    assert shown(window.app_update_link) is visible
+    if visible:
+        assert window.app_update_link.cget("text") == "Update available! v99.0.0"
+        window._open_app_release()
+        assert opened == ["https://github.com/Maxterino/AutoSmokeAPI/releases/latest"]
+
+
+def test_both_updates_can_be_shown_and_told_apart(open_app, releases, monkeypatch):
+    monkeypatch.setattr(app_module, "file_version", lambda _p: "4.1.3.0")
+    releases.tags.update({APP: "v99.0.0", SMOKEAPI: "v98.0.0"})
+    window = open_app()
+    releases.wait(window)
+    assert shown(window.app_update_link) and shown(window.update_btn)
+    assert window.update_btn.cget("text") == "Update SmokeAPI to v98.0.0"
+    assert "latest" not in window.version_label.cget("text")
+
+
+@pytest.mark.parametrize("installed,tag,text", [
+    ("4.1.3.0", "v4.1.3", "SmokeAPI 4.1.3 (latest)"), ("4.1.3.0", None, "SmokeAPI 4.1.3"),
+    (None, "v4.1.3", "SmokeAPI version unknown")])
+def test_version_line(open_app, releases, monkeypatch, installed, tag, text):
+    monkeypatch.setattr(app_module, "file_version", lambda _p: installed)
+    if tag:
+        releases.tags[SMOKEAPI] = tag
+    window = open_app()
+    releases.wait(window)
+    assert window.version_label.cget("text") == f"AutoSmokeAPI {app_module.APP_VERSION}  ·  {text}"
+    assert not shown(window.update_btn)
+
+
+def test_successful_smokeapi_update_hides_the_button(open_app, releases, monkeypatch, dialogs):
+    versions = iter(["4.1.3.0", "98.0.0.0"])
+    monkeypatch.setattr(app_module, "file_version", lambda _p: next(versions))
+    monkeypatch.setattr(app_module, "install_release", lambda *_, **__: (True, "Updated"))
+    releases.tags[SMOKEAPI] = "v98.0.0"
+    window = open_app()
+    releases.wait(window)
+    window._on_update_smokeapi()
+    idle(window)
+    assert not shown(window.update_btn)
+    assert "SmokeAPI 98.0.0 (latest)" in window.version_label.cget("text")
+    assert "Revert then Patch" not in dialogs.shown[-1][1]

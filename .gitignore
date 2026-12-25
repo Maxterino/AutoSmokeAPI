@@ -18,9 +18,8 @@ AutoSmokeAPI-*.zip
 # Runtime / user data
 autosmokeapi_state.json
 .image_cache/
-
-# Claude Code workspace (do NOT push)
-.claude/
+.online_cache/
+autosmokeapi_state*.json*
 
 # IDE
 .vscode/

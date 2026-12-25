@@ -1,4 +1,4 @@
-customtkinter>=5.2.2
-tkinterdnd2>=0.4.3
-pillow>=10.0.0
-pyinstaller>=6.0.0  # only needed to rebuild the .exe
+customtkinter==5.2.2
+tkinterdnd2==0.4.3
+pillow==12.2.0
+pyinstaller==6.20.0  # only needed to rebuild the .exe
