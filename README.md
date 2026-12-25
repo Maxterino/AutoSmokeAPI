@@ -58,6 +58,12 @@ Each game gets its Steam header image, an x86/x64 badge, and a status badge:
 
 Click **⋯** on a game to see what was detected, or to pick the right `.exe` yourself.
 
+### Finding games in the list
+
+Type in the search box (Ctrl+F) to find a game by name. **Filter** shows only patched or unpatched games, or only 64-bit (x64) or 32-bit (x86) ones, and sorts the list by name or date added.
+
+**Patch**, **Revert**, **Select all**, **Deselect all** and **Remove all** only affect the games that are shown.
+
 ### Patching
 
 Tick the games you want to patch, pick a **Method** if needed, and click the green **Patch** button.
