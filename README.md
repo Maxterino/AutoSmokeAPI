@@ -44,15 +44,19 @@ To skip the warning entirely, you can build the .exe yourself - source code is o
 
 You have three ways to add games to the list:
 
-- **Auto-scan Steam** - click the button. AutoSmokeAPI walks every drive looking for Steam libraries and adds all your installed games in a few seconds. Live progress is shown in the Activity log at the bottom.
+- **Auto-scan Steam** - click the button. AutoSmokeAPI looks up your Steam libraries, checks the usual library folders on every drive, and adds each game that uses Steamworks. Progress is shown in the Activity log at the bottom, and you can cancel at any time and keep what was found.
 - **+ Select game** - opens a file dialog. Browse to your game's folder and pick `steam_api.dll` or `steam_api64.dll`. Most games keep it next to the .exe, but some bury it in subfolders like `bin\x64\` or `Game_Data\Plugins\`.
-- **Drag & drop** - drag a `steam_api.dll` / `steam_api64.dll` file from File Explorer onto the AutoSmokeAPI window.
+- **Drag & drop** - drag a game folder, or a `steam_api.dll` / `steam_api64.dll` file, from File Explorer onto the AutoSmokeAPI window.
 
 Each game gets its Steam header image, an x86/x64 badge, and a status badge:
 
 - **UNPATCHED** - original Steamworks DLL is there
 - **PATCHED** - SmokeAPI is already in place
 - **MISSING** - the DLL is gone (game was uninstalled or moved)
+- **BROKEN** - only half of a patch is left. Click **Revert**, or verify the game's files in Steam if that doesn't help
+- **OTHER MOD** - another unlocker or mod is installed. AutoSmokeAPI won't touch it; remove it first
+
+Click **⋯** on a game to see what was detected, or to pick the right `.exe` yourself.
 
 ### Patching
 
@@ -60,17 +64,23 @@ Tick the games you want to patch, pick a **Method** if needed, and click the gre
 
 **Method: Proxy (default)** - SmokeAPI replaces `steam_api(64).dll` directly. Works for most games where the DLL sits next to the game executable.
 
-**Method: Hook** - SmokeAPI is installed as `version.dll` next to the game's main `.exe`. Try this if proxy mode doesn't unlock DLCs - especially common for games where `steam_api.dll` lives in a deep subfolder (e.g. Unreal Engine titles with `bin\x64\` layouts). AutoSmokeAPI auto-detects the game's `.exe`; if it can't, it asks you to pick it.
+**Method: Hook** - SmokeAPI is added next to the game's main `.exe`. Try this if proxy mode doesn't unlock DLCs - especially common for games where `steam_api.dll` lives in a deep subfolder (e.g. Unreal Engine games). AutoSmokeAPI finds the game's `.exe`; if it can't, it asks you to pick it.
 
-Once patched, each game row shows a small chip:
-- `via proxy` or `via hook` - which method was used
-- `+ config` - if SmokeAPI.config.json was deployed alongside
+In Hook mode you can also choose the **Hook file**: the name SmokeAPI gets, which has to be one the game loads.
+- **Auto** picks `version.dll`, `winhttp.dll` or `winmm.dll` based on what the game loads, and skips names the game or another mod already uses.
+- If DLCs stay locked, pick another name and patch again. If a game already has a file with that name, it is backed up and put back when you revert.
 
-You can switch methods at any time - the app cleanly reverts the old install before applying the new one.
+Once patched, each game shows how, for example `via proxy` or `via hook (winhttp.dll)`, with `+ config` if it has a SmokeAPI.config.json.
+
+You can switch at any time - the new install goes in first, then the old one is removed.
+
+### Online games and anti-cheat
+
+**Patching a game with anti-cheat or online features can get you banned.** AutoSmokeAPI checks the games you selected and warns you first, so you can skip them, cancel, or patch at your own risk. The check can miss games, so no warning is no guarantee.
 
 ### Reverting
 
-Tick the games you want to revert and click **Revert**. AutoSmokeAPI removes whichever patch is currently installed (proxy backup, hook DLL, deployed config) and restores the game to vanilla.
+Tick the games you want to revert and click **Revert**. AutoSmokeAPI removes whichever patch is installed and restores the game's original files. If you edited `SmokeAPI.config.json`, it is kept as `SmokeAPI.config.json.bak` and used again the next time you patch with the config option on.
 
 ### New DLC released?
 
@@ -78,11 +88,14 @@ You don't need to re-patch. SmokeAPI talks to Steam at runtime and unlocks any n
 
 (Edge case: a few games hardcode their DLC list and don't ask Steam. For those, you'd need to manually edit `SmokeAPI.config.json` and add the new DLC IDs.)
 
-### Keeping SmokeAPI up to date
+### Staying up to date
 
-The top-right of the window shows the bundled SmokeAPI version. When acidicoala publishes a new SmokeAPI release, an **Update available!** button appears underneath the version number. Click it → confirm → AutoSmokeAPI downloads the new release and replaces the bundled DLLs.
+AutoSmokeAPI checks for updates every time it starts, and shows both versions in the top-right of the window.
 
-Your already-patched games keep working as-is. If you want them on the newer SmokeAPI, **Revert** then **Patch** them again.
+- **Update available!** - there is a new AutoSmokeAPI. The link opens the download page.
+- **Update SmokeAPI** - there is a new SmokeAPI. Click it → confirm → AutoSmokeAPI downloads it, verifies it, and replaces the bundled DLLs.
+
+Your already-patched games keep working as-is. If you want them on the newer SmokeAPI, just **Patch** them again.
 
 ---
 
@@ -94,11 +107,11 @@ SmartScreen warns about any unsigned program. Click **More info → Run anyway**
 **My antivirus quarantined `AutoSmokeAPI.exe`**
 This is a false positive - PyInstaller-built executables trip generic heuristics. Either add an exception in your antivirus, or build the .exe yourself from source (see below).
 
-**"Couldn't rename steam_api64.dll" or "Permission denied"**
+**"Could not replace steam_api64.dll" or "Permission denied"**
 The game is probably running. Close it completely (including the launcher) and try again. If it still fails, your game is in `Program Files` - right-click AutoSmokeAPI.exe → **Run as administrator**.
 
 **A patched game crashes on launch**
-A small minority of games don't work with SmokeAPI's *proxy mode* (which is what this tool uses). Revert the patch, then look up the game on [SmokeAPI's docs](https://github.com/acidicoala/SmokeAPI#readme) for instructions about *hook mode + Koaloader* (manual setup).
+Some games don't work with one of the methods. Click **Revert**, then try the other **Method**, or another **Hook file** in Hook mode. If nothing works, see [SmokeAPI's docs](https://github.com/acidicoala/SmokeAPI#readme) for manual options such as Koaloader.
 
 **The auto-scan didn't find a game**
 Some games keep their `steam_api.dll` in unusual places. Find it manually with File Explorer (search the game folder for `steam_api*.dll`) and add it via **+ Select game** or drag-and-drop.
@@ -107,10 +120,11 @@ Some games keep their `steam_api.dll` in unusual places. Find it manually with F
 
 ## Privacy
 
-AutoSmokeAPI talks to the internet for two things only:
+AutoSmokeAPI uses the internet for these things only:
 
-- **Game cover art** - downloaded once from `cdn.cloudflare.steamstatic.com` per game, then cached locally in `.image_cache/`.
-- **SmokeAPI updates** - checks `api.github.com/repos/acidicoala/SmokeAPI/releases/latest` on startup, and downloads from `github.com/acidicoala/SmokeAPI/releases/download/...` only when you click **Update available!**.
+- **Game cover art** - downloaded once per game from Steam's image servers (`cdn.cloudflare.steamstatic.com`, or `shared.fastly.steamstatic.com` and `steamcdn-a.akamaihd.net` if that fails), then kept in `.image_cache/`.
+- **Online game check** - asks `store.steampowered.com` for the store categories of the games in your list, and downloads the [AreWeAntiCheatYet](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet) anti-cheat list from `raw.githubusercontent.com`. Results are kept in `.online_cache/`.
+- **Updates** - asks `api.github.com` at startup for the latest AutoSmokeAPI and SmokeAPI release. SmokeAPI is only downloaded when you click **Update SmokeAPI**.
 
 No telemetry. No analytics. No accounts.
 
@@ -128,9 +142,14 @@ build.bat
 
 `build.bat` installs the dependencies and runs PyInstaller. Output: `dist\AutoSmokeAPI\AutoSmokeAPI.exe`.
 
+To run the tests: `pip install -r requirements-dev.txt`, then `python -m pytest -n 4`.
+
 ---
 
 ## Credits
 
 - **SmokeAPI** - the underlying DLC unlocker - by [acidicoala](https://github.com/acidicoala/SmokeAPI). All credit for the actual unlocking work goes to them.
 - **GUI** - by [Maxterino](https://github.com/Maxterino/AutoSmokeAPI).
+- **Anti-cheat list** - by [AreWeAntiCheatYet](https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet), MIT licensed.
+
+AutoSmokeAPI itself is released into the public domain under the [Unlicense](LICENSE).
