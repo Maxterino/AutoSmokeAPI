@@ -69,6 +69,14 @@ def steam_dll_kind(path: Path) -> str | None:
     return None
 
 
+def steam_dll_for(path: Path) -> Path | None:
+    """The steam_api DLL a path stands for: itself, or the one a *_o.dll backs up."""
+    name = path.name.lower()
+    if name in ("steam_api_o.dll", "steam_api64_o.dll"):
+        return path.with_name(name.replace("_o.dll", ".dll"))
+    return path if steam_dll_kind(path) else None
+
+
 def backup_path_for(steam_dll: Path) -> Path:
     """The _o (original) backup path that proxy mode uses."""
     kind = steam_dll_kind(steam_dll)
