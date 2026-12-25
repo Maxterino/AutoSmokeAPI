@@ -1,236 +1,164 @@
-"""Read installed SmokeAPI DLL version and compare against GitHub latest release.
-
-Also provides `install_release()` to download the latest SmokeAPI release zip
-and replace the bundled DLLs in-place.
-"""
+"""Check GitHub for new releases, and update the bundled SmokeAPI files."""
 from __future__ import annotations
 
-import ctypes
+import hashlib
+import http.client
 import io
 import json
+import os
 import shutil
 import urllib.request
 import zipfile
-from ctypes import wintypes
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-GITHUB_LATEST = "https://api.github.com/repos/acidicoala/SmokeAPI/releases/latest"
+from pe import ARCH_32, ARCH_64, detect_pe_arch, is_smokeapi_dll
 
-# Filenames inside the release zip that we replace during an update.
-_ASSETS_OF_INTEREST = {"smoke_api32.dll", "smoke_api64.dll", "SmokeAPI.config.json"}
+SMOKEAPI_REPO = "acidicoala/SmokeAPI"
+APP_REPO = "Maxterino/AutoSmokeAPI"
+
+_USER_AGENT = {"User-Agent": "AutoSmokeAPI"}
+_DLL_ARCH = {"smoke_api32.dll": ARCH_32, "smoke_api64.dll": ARCH_64}
+_OPTIONAL_FILES = ("SmokeAPI.config.json",)
+
+# http.client errors (e.g. a dropped connection) are not OSErrors.
+_DOWNLOAD_ERRORS = (OSError, http.client.HTTPException, ValueError)
 
 
-def get_dll_file_version(dll_path: Path) -> str | None:
-    """Read the FileVersion from a Windows DLL via VerQueryValue. None on failure."""
+@dataclass(frozen=True)
+class ReleaseInfo:
+    tag: str
+    zip_url: str  # "" if the release has no .zip
+    html_url: str
+    sha256: str | None  # of the .zip; None if GitHub doesn't list one
+
+
+def _download(url: str, timeout: float) -> bytes:
+    request = urllib.request.Request(url, headers=_USER_AGENT)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def latest_release(repo: str, timeout: float = 6.0) -> ReleaseInfo | None:
+    """The newest published release of a GitHub repo, or None if the check fails."""
     try:
-        path_str = str(dll_path)
-        ver = ctypes.WinDLL("version", use_last_error=True)
-
-        ver.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
-        ver.GetFileVersionInfoSizeW.restype = wintypes.DWORD
-
-        handle = wintypes.DWORD(0)
-        size = ver.GetFileVersionInfoSizeW(path_str, ctypes.byref(handle))
-        if size == 0:
+        data = json.loads(_download(f"https://api.github.com/repos/{repo}/releases/latest", timeout))
+        tag = data["tag_name"]
+        if not isinstance(tag, str):
             return None
-
-        buf = ctypes.create_string_buffer(size)
-
-        ver.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
-        ver.GetFileVersionInfoW.restype = wintypes.BOOL
-        if not ver.GetFileVersionInfoW(path_str, 0, size, buf):
-            return None
-
-        ver.VerQueryValueW.argtypes = [
-            ctypes.c_void_p,
-            wintypes.LPCWSTR,
-            ctypes.POINTER(ctypes.c_void_p),
-            ctypes.POINTER(ctypes.c_uint),
-        ]
-        ver.VerQueryValueW.restype = wintypes.BOOL
-
-        class VS_FIXEDFILEINFO(ctypes.Structure):
-            _fields_ = [
-                ("dwSignature", wintypes.DWORD),
-                ("dwStrucVersion", wintypes.DWORD),
-                ("dwFileVersionMS", wintypes.DWORD),
-                ("dwFileVersionLS", wintypes.DWORD),
-                ("dwProductVersionMS", wintypes.DWORD),
-                ("dwProductVersionLS", wintypes.DWORD),
-                ("dwFileFlagsMask", wintypes.DWORD),
-                ("dwFileFlags", wintypes.DWORD),
-                ("dwFileOS", wintypes.DWORD),
-                ("dwFileType", wintypes.DWORD),
-                ("dwFileSubtype", wintypes.DWORD),
-                ("dwFileDateMS", wintypes.DWORD),
-                ("dwFileDateLS", wintypes.DWORD),
-            ]
-
-        ptr = ctypes.c_void_p()
-        length = ctypes.c_uint()
-        if not ver.VerQueryValueW(buf, "\\", ctypes.byref(ptr), ctypes.byref(length)):
-            return None
-        if not ptr.value:
-            return None
-        info = ctypes.cast(ptr, ctypes.POINTER(VS_FIXEDFILEINFO)).contents
-        major = (info.dwFileVersionMS >> 16) & 0xFFFF
-        minor = info.dwFileVersionMS & 0xFFFF
-        build = (info.dwFileVersionLS >> 16) & 0xFFFF
-        revision = info.dwFileVersionLS & 0xFFFF
-        return f"{major}.{minor}.{build}.{revision}"
-    except OSError:
+        asset = next((a for a in data.get("assets", []) if a["name"].lower().endswith(".zip")), {})
+        kind, _, digest = (asset.get("digest") or "").partition(":")
+        return ReleaseInfo(
+            tag=tag,
+            zip_url=asset.get("browser_download_url") or "",
+            html_url=data.get("html_url") or f"https://github.com/{repo}/releases",
+            sha256=digest.lower() if kind == "sha256" and digest else None,
+        )
+    except (*_DOWNLOAD_ERRORS, KeyError, TypeError, AttributeError):
         return None
 
 
-def get_installed_version(smoke_dll: Path) -> str | None:
-    if not smoke_dll.exists():
-        return None
-    return get_dll_file_version(smoke_dll)
-
-
-def _fetch_release_json(timeout: float = 6.0) -> dict | None:
-    req = urllib.request.Request(
-        GITHUB_LATEST,
-        headers={"User-Agent": "AutoSmokeAPI"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-
-
-def get_latest_release(timeout: float = 6.0) -> tuple[str, str] | None:
-    """Return (tag, html_url) of the latest SmokeAPI release, or None on failure."""
-    data = _fetch_release_json(timeout=timeout)
-    if data is None:
-        return None
-    tag = data.get("tag_name") or data.get("name")
-    url = data.get("html_url") or "https://github.com/acidicoala/SmokeAPI/releases"
-    if not tag:
-        return None
-    return tag, url
-
-
-def get_latest_release_download_url(timeout: float = 6.0) -> tuple[str, str, str] | None:
-    """Return (tag, zip_download_url, html_url) for the latest release.
-
-    Looks for an asset whose name ends with `.zip` (SmokeAPI's release artifact).
-    Returns None on network failure or if no zip asset is attached.
-    """
-    data = _fetch_release_json(timeout=timeout)
-    if data is None:
-        return None
-    tag = data.get("tag_name") or data.get("name")
-    if not tag:
-        return None
-    assets = data.get("assets") or []
-    zip_url = None
-    for asset in assets:
-        name = (asset.get("name") or "").lower()
-        if name.endswith(".zip"):
-            zip_url = asset.get("browser_download_url")
-            if zip_url:
-                break
-    if not zip_url:
-        return None
-    html_url = data.get("html_url") or "https://github.com/acidicoala/SmokeAPI/releases"
-    return tag, zip_url, html_url
+class _UpdateError(Exception):
+    pass
 
 
 def install_release(
-    zip_url: str,
+    release: ReleaseInfo,
     target_dir: Path,
-    on_progress: Callable[[str], None] | None = None,
+    on_progress: Callable[[str], None] = lambda _msg: None,
     timeout: float = 30.0,
 ) -> tuple[bool, str]:
-    """Download a SmokeAPI release zip and replace the bundled DLLs in `target_dir`.
+    """Replace the bundled SmokeAPI files with those from `release`.
 
-    Returns (success, message). On success, smoke_api32.dll / smoke_api64.dll
-    (and SmokeAPI.config.json, if present in the zip) are replaced atomically.
-    The previous DLLs are backed up to `<name>.bak` first so a failed install
-    can be rolled back manually.
+    Returns (success, message). It is all or nothing: on failure the current
+    files are exactly as they were. The replaced files are kept as *.bak.
     """
-    def emit(msg: str) -> None:
-        if on_progress is not None:
-            try:
-                on_progress(msg)
-            except Exception:  # noqa: BLE001
-                pass
-
     target_dir = Path(target_dir)
-    if not target_dir.exists():
-        return False, f"SmokeAPI folder not found at {target_dir}"
-
-    emit(f"Downloading {zip_url} …")
+    staged: dict[str, Path] = {}
     try:
-        req = urllib.request.Request(zip_url, headers={"User-Agent": "AutoSmokeAPI"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = resp.read()
+        on_progress(f"Downloading {release.zip_url} …")
+        try:
+            data = _download(release.zip_url, timeout)
+        except _DOWNLOAD_ERRORS as e:
+            raise _UpdateError(f"Download failed: {e}") from e
+        _check_hash(data, release.sha256, on_progress)
+
+        for name, content in _read_files(data).items():
+            staged[name] = target_dir / f"{name}.new"
+            staged[name].write_bytes(content)
+        for name, arch in _DLL_ARCH.items():
+            if not is_smokeapi_dll(staged[name]) or detect_pe_arch(staged[name]) != arch:
+                raise _UpdateError(f"{name} in the download is not a valid {arch} SmokeAPI DLL.")
+        _swap_in(staged, target_dir)
+    except _UpdateError as e:
+        return False, str(e)
     except OSError as e:
-        return False, f"Download failed: {e}"
-
-    emit(f"Downloaded {len(data):,} bytes. Extracting…")
-
-    try:
-        zf = zipfile.ZipFile(io.BytesIO(data))
-    except zipfile.BadZipFile as e:
-        return False, f"Downloaded file is not a valid zip: {e}"
-
-    candidates: dict[str, zipfile.ZipInfo] = {}
-    for info in zf.infolist():
-        if info.is_dir():
-            continue
-        base = Path(info.filename).name
-        if base in _ASSETS_OF_INTEREST:
-            # Some archives ship both the Windows DLL and a non-Windows copy
-            # with the same basename - the larger one is the Windows build.
-            existing = candidates.get(base)
-            if existing is None or info.file_size > existing.file_size:
-                candidates[base] = info
-
-    if not candidates:
-        return False, "Release zip didn't contain any expected SmokeAPI files."
-
-    replaced: list[str] = []
-    failed: list[str] = []
-    for name, info in candidates.items():
-        dest = target_dir / name
-        if dest.exists():
+        return False, f"Could not write to {target_dir}: {e}"
+    finally:
+        for path in staged.values():
             try:
-                shutil.copy2(dest, dest.with_suffix(dest.suffix + ".bak"))
+                path.unlink(missing_ok=True)
             except OSError:
                 pass
-        try:
-            with zf.open(info) as src, open(dest, "wb") as dst:
-                shutil.copyfileobj(src, dst)
+    return True, f"Updated {', '.join(staged)}"
+
+
+def _check_hash(data: bytes, expected: str | None, on_progress: Callable[[str], None]) -> None:
+    if expected is None:
+        on_progress("GitHub lists no checksum for this file, so it was not compared.")
+    elif hashlib.sha256(data).hexdigest() != expected:
+        raise _UpdateError("The download doesn't match GitHub's checksum.")
+    else:
+        on_progress(f"Downloaded {len(data):,} bytes, checksum OK.")
+
+
+def _read_files(data: bytes) -> dict[str, bytes]:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            found = {Path(info.filename).name: info for info in archive.infolist() if not info.is_dir()}
+            missing = [name for name in _DLL_ARCH if name not in found]
+            if missing:
+                raise _UpdateError(f"The download doesn't contain {', '.join(missing)}.")
+            wanted = [name for name in (*_DLL_ARCH, *_OPTIONAL_FILES) if name in found]
+            return {name: archive.read(found[name]) for name in wanted}  # also checks each CRC
+    except (zipfile.BadZipFile, zipfile.zlib.error, EOFError, NotImplementedError, RuntimeError) as e:
+        raise _UpdateError(f"The downloaded zip is damaged: {e}") from e
+
+
+def _swap_in(staged: dict[str, Path], target_dir: Path) -> None:
+    # Copy all backups first: once files start changing, undoing only takes
+    # renames, which work even on a full disk.
+    backups: dict[str, Path] = {}
+    for name in staged:
+        current = target_dir / name
+        if current.exists():
+            backups[name] = target_dir / f"{name}.bak"
+            shutil.copyfile(current, backups[name])
+    replaced: list[str] = []
+    try:
+        for name, new in staged.items():
+            os.replace(new, target_dir / name)
             replaced.append(name)
-            emit(f"  Replaced {name}")
-        except OSError as e:
-            failed.append(f"{name} ({e})")
-
-    if not replaced:
-        return False, f"Failed to write any files: {failed}"
-
-    summary = f"Updated {len(replaced)} file(s): {', '.join(replaced)}"
-    if failed:
-        summary += f". Failures: {', '.join(failed)}"
-    return True, summary
+    except OSError:
+        for name in replaced:
+            if name in backups:
+                os.replace(backups[name], target_dir / name)
+        raise
 
 
-def _normalize(version: str) -> tuple[int, ...]:
-    cleaned = version.lstrip("vV").split("-")[0]
+def _version_tuple(version: str) -> tuple[int, ...]:
     parts: list[int] = []
-    for chunk in cleaned.split("."):
-        try:
-            parts.append(int(chunk))
-        except ValueError:
+    for chunk in version.lstrip("vV").split("-")[0].split("."):
+        if not chunk.isdigit():
             break
-    return tuple(parts) or (0,)
+        parts.append(int(chunk))
+    while parts and parts[-1] == 0:
+        parts.pop()  # 1.2 and 1.2.0 are the same version
+    return tuple(parts)
 
 
 def is_outdated(installed: str | None, latest: str | None) -> bool:
     if not installed or not latest:
         return False
-    return _normalize(installed) < _normalize(latest)
+    return _version_tuple(installed) < _version_tuple(latest)

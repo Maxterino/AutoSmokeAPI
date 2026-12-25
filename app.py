@@ -57,12 +57,8 @@ from core import (
 )
 from game_files import find_main_exe, walk_game
 import images
-from updates import (
-    get_installed_version,
-    get_latest_release_download_url,
-    install_release,
-    is_outdated,
-)
+from pe import file_version
+from updates import SMOKEAPI_REPO, ReleaseInfo, install_release, is_outdated, latest_release
 
 LOGO_DIR = APP_DIR / "logo"
 LOGO_ICO = LOGO_DIR / "smokeapilogotransparanticon.ico"
@@ -587,8 +583,7 @@ class App(RootCls):
             border_width=0,
         )
         # Hidden until an update is detected.
-        self._update_btn_url: str | None = None
-        self._update_btn_tag: str | None = None
+        self._smokeapi_release: ReleaseInfo | None = None
 
         ctk.CTkLabel(
             header,
@@ -1403,29 +1398,28 @@ class App(RootCls):
         self.status_label.configure(text=text)
 
     def _check_updates_async(self):
-        self._installed_version = get_installed_version(SMOKE_DLL_64)
+        self._installed_version = file_version(SMOKE_DLL_64)
         if self._installed_version:
             self.version_label.configure(text=f"SmokeAPI {self._installed_version}")
 
         def work():
-            info = get_latest_release_download_url()
+            info = latest_release(SMOKEAPI_REPO)
             self.after(0, lambda: self._update_check_done(self._installed_version, info))
 
         threading.Thread(target=work, daemon=True).start()
 
     def _update_check_done(self, installed: str | None, info):
-        if not info:
+        if not info or not info.zip_url:
             base = installed or "?"
             self.version_label.configure(text=f"SmokeAPI {base}")
             return
-        tag, zip_url, html_url = info
+        tag = info.tag
         if installed and is_outdated(installed, tag):
             self.version_label.configure(
                 text=f"SmokeAPI {installed} → {tag}",
                 text_color=COLOR_ACCENT_DARKER,
             )
-            self._update_btn_url = zip_url
-            self._update_btn_tag = tag
+            self._smokeapi_release = info
             self.update_btn.pack(side="top", anchor="e", pady=(4, 0))
             self.log(f"SmokeAPI update available: {tag} (installed {installed})")
         else:
@@ -1437,10 +1431,10 @@ class App(RootCls):
                 pass
 
     def _on_update_smokeapi(self):
-        if not self._update_btn_url or not self._update_btn_tag:
+        release = self._smokeapi_release
+        if release is None:
             return
-        tag = self._update_btn_tag
-        url = self._update_btn_url
+        tag = release.tag
         if not messagebox.askyesno(
             "Update SmokeAPI?",
             f"Download SmokeAPI {tag} and replace the bundled DLLs?\n\n"
@@ -1460,7 +1454,7 @@ class App(RootCls):
             self._log_async(msg)
 
         def work():
-            ok, msg = install_release(url, SMOKEAPI_DIR, on_progress=progress)
+            ok, msg = install_release(release, SMOKEAPI_DIR, on_progress=progress)
             self.after(0, lambda: self._update_finished(ok, msg, tag))
 
         threading.Thread(target=work, daemon=True).start()
@@ -1470,7 +1464,7 @@ class App(RootCls):
         if ok:
             self.log(f"Update OK: {msg}")
             self._set_status(f"SmokeAPI updated to {tag}.")
-            new_version = get_installed_version(SMOKE_DLL_64)
+            new_version = file_version(SMOKE_DLL_64)
             self._installed_version = new_version
             if new_version:
                 self.version_label.configure(
