@@ -16,7 +16,7 @@ git remote add origin https://github.com/Maxterino/AutoSmokeAPI.git
 git push -u origin main
 ```
 
-`.gitignore` is already set up so `__pycache__/`, `.claude/`, `build/`, `dist/`, `.image_cache/`, `autosmokeapi_state.json`, and the release `.zip` won't get pushed.
+`.gitignore` is already set up so `__pycache__/`, `build/`, `dist/`, `.image_cache/`, `autosmokeapi_state.json`, and the release `.zip` won't get pushed.
 
 ## 1. Build a fresh .exe for the release
 
