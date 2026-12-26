@@ -14,6 +14,7 @@ ICON_INFO = "\uE946"
 ICON_SEARCH = "\uE721"
 ICON_CLEAR = "\uE711"
 ICON_DOWNLOAD = "\uE896"
+ICON_SETTINGS = "\uE713"
 
 
 class Popup:

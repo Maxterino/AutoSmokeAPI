@@ -15,7 +15,7 @@ Coming from 1.1.0? Download this version by hand one last time. Games you alread
 - **Search, filter and sort** the game list. Patch, Revert and the list buttons only affect the games that are shown.
 - **One card per game.** A game with several steam_api files is one card, which you can open to pick single files.
 - **Verifiable downloads.** Releases are built by GitHub from the public source code, with a SHA-256 checksum and a virus scan.
-- **⋯ button per game** to see what was detected and pick the right `.exe`.
+- **Gear button per game** to see what was detected and pick the right `.exe`.
 - Drop a whole game folder onto the window to add it.
 - Rest the mouse on a path to see all of it.
 
