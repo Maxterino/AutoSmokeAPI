@@ -1,49 +1,73 @@
 """Fetch and cache Steam header images by app ID."""
 from __future__ import annotations
 
+import http.client
+import io
+import os
+import queue
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Callable
 
-import sys
+from PIL import Image
 
-if getattr(sys, "frozen", False):
-    _BASE = Path(sys.executable).resolve().parent
-else:
-    _BASE = Path(__file__).resolve().parent
-CACHE_DIR = _BASE / ".image_cache"
+from core import USER_DIR
 
-# Steam's CDN URL for the 460x215 horizontal header image.
-_HEADER_URL = "https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg"
-_FALLBACK_URLS = [
+CACHE_DIR = USER_DIR / ".image_cache"
+
+# Places Steam serves the 460x215 header image from, tried in order.
+_URLS = (
+    "https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg",
     "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/header.jpg",
     "https://steamcdn-a.akamaihd.net/steam/apps/{appid}/header.jpg",
-]
+)
+_TIMEOUT = 6.0
+_MAX_WORKERS = 6
+_ATTEMPTS = 3  # for connection problems, not for images that don't exist
+_RETRY_SECONDS = 4.0
 
 _lock = threading.Lock()
-# AppIDs that failed once - skip them for the rest of the session so we don't
-# hammer the network for images Steam doesn't have.
+# AppIDs without a usable image. Not tried again until the next start.
 _failed: set[str] = set()
+_jobs: queue.SimpleQueue = queue.SimpleQueue()
+_workers: list[threading.Thread] = []
+# Who to tell about each image being fetched. A game with several DLLs asks for
+# the same one several times, which must not become several downloads.
+_waiting: dict[str, list[Callable[[Path | None], None]]] = {}
 
 
 def cache_path_for(appid: str) -> Path:
     return CACHE_DIR / f"{appid}.jpg"
 
 
+def _get(url: str, timeout: float) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "AutoSmokeAPI"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def _is_image(data: bytes) -> bool:
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img.load()
+        return True
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return False
+
+
 def get_cached(appid: str) -> Path | None:
-    """Return the local cache file if we already have the image; else None."""
-    if not appid:
+    """The cached image, or None if there is none or the file is damaged."""
+    path = cache_path_for(appid)
+    try:
+        return path if _is_image(path.read_bytes()) else None
+    except OSError:
         return None
-    p = cache_path_for(appid)
-    if p.exists() and p.stat().st_size > 0:
-        return p
-    return None
 
 
-def download_header(appid: str, timeout: float = 6.0) -> Path | None:
-    """Download the header image for `appid` and cache it. Returns the path or None."""
-    if not appid:
-        return None
+def download_header(appid: str) -> Path | None:
+    """Return the header image for `appid`, downloading it if needed."""
     cached = get_cached(appid)
     if cached:
         return cached
@@ -51,45 +75,72 @@ def download_header(appid: str, timeout: float = 6.0) -> Path | None:
         if appid in _failed:
             return None
 
-    CACHE_DIR.mkdir(exist_ok=True)
-    urls = [_HEADER_URL.format(appid=appid)]
-    urls.extend(u.format(appid=appid) for u in _FALLBACK_URLS)
-
-    for url in urls:
+    offline = False
+    for url in _URLS:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "AutoSmokeAPI"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                if resp.status != 200:
-                    continue
-                data = resp.read()
-            if not data:
-                continue
-            out = cache_path_for(appid)
-            out.write_bytes(data)
-            return out
-        except OSError:
+            data = _get(url.format(appid=appid), _TIMEOUT)
+        except urllib.error.HTTPError as e:
+            offline |= e.code != 404
             continue
+        except (OSError, http.client.HTTPException, ValueError):
+            offline = True
+            continue
+        if _is_image(data):
+            saved = _save(appid, data)
+            if saved:
+                return saved
+            break
 
-    with _lock:
-        _failed.add(appid)
+    if not offline:
+        with _lock:
+            _failed.add(appid)
     return None
 
 
-def fetch_async(appid: str, on_ready) -> None:
-    """Fetch the image in a background thread, then call `on_ready(path or None)`."""
-    if not appid:
-        on_ready(None)
-        return
-    cached = get_cached(appid)
-    if cached:
-        on_ready(cached)
-        return
+def _save(appid: str, data: bytes) -> Path | None:
+    path = cache_path_for(appid)
+    temp = path.with_suffix(".tmp")
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        temp.write_bytes(data)
+        os.replace(temp, path)
+        return path
+    except OSError:
+        return None
 
-    def work() -> None:
-        path = download_header(appid)
+
+def _work() -> None:
+    while True:
+        appid, attempt = _jobs.get()
         try:
-            on_ready(path)
-        except Exception:  # noqa: BLE001
-            pass
+            path = download_header(appid)
+        except Exception:  # noqa: BLE001 - one bad image must not stop the worker
+            path = None
+        with _lock:
+            retry = path is None and appid not in _failed and attempt < _ATTEMPTS
+            callbacks = [] if retry else _waiting.pop(appid, [])
+        if retry:
+            timer = threading.Timer(_RETRY_SECONDS, _jobs.put, ((appid, attempt + 1),))
+            timer.daemon = True
+            timer.start()
+        for on_ready in callbacks:
+            try:
+                on_ready(path)
+            except Exception:  # noqa: BLE001
+                pass
 
-    threading.Thread(target=work, daemon=True, name=f"img-{appid}").start()
+
+def fetch_async(appid: str, on_ready: Callable[[Path | None], None]) -> None:
+    """Get the image in the background, then call `on_ready(path or None)`
+    from a worker thread.
+    """
+    with _lock:
+        callbacks = _waiting.setdefault(appid, [])
+        callbacks.append(on_ready)
+        if len(callbacks) == 1:
+            _jobs.put((appid, 1))
+        if len(_workers) < _MAX_WORKERS:
+            # Daemon threads: closing the app must not wait for downloads.
+            worker = threading.Thread(target=_work, daemon=True, name=f"image-{len(_workers)}")
+            _workers.append(worker)
+            worker.start()

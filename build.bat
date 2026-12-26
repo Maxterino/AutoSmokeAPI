@@ -13,7 +13,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python -m pip install --upgrade --quiet customtkinter tkinterdnd2 pillow pyinstaller
+python -m pip install --quiet -r requirements.txt
 if errorlevel 1 (
     echo Failed to install build dependencies.
     pause

@@ -1,118 +1,95 @@
-# Releasing AutoSmokeAPI on GitHub
+# Releasing AutoSmokeAPI
 
-Step-by-step for cutting a new release that shows up under the **Releases** tab on the repo. Everything below is one-time setup the first run, then a quick repeat each new version.
+This repo uses [git flow](https://nvie.com/posts/a-successful-git-branching-model/):
 
-## 0. One-time setup - push the repo
+| Branch | Holds | Starts from | Merges into |
+|---|---|---|---|
+| `main` | released versions only, each with a tag | - | - |
+| `develop` | finished work for the next release | `main` | - |
+| `feature/<name>` | one change | `develop` | `develop` |
+| `release/<version>` | final checks and version numbers | `develop` | `main` and `develop` |
+| `hotfix/<version>` | urgent fix for a released version | `main` | `main` and `develop` |
 
-If you haven't pushed the repo yet:
+Always merge with `--no-ff`, so each feature and release stays visible in the history. The examples below use `1.3.0`; replace it with your version ([semantic versioning](https://semver.org/)).
 
-```bash
-cd "d:\SteamLibrary\steamapps\common\AutoSmokeAPI"
-git init
-git add .
-git commit -m "Initial release"
-git branch -M main
-git remote add origin https://github.com/Maxterino/AutoSmokeAPI.git
-git push -u origin main
-```
-
-`.gitignore` is already set up so `__pycache__/`, `.claude/`, `build/`, `dist/`, `.image_cache/`, `autosmokeapi_state.json`, and the release `.zip` won't get pushed.
-
-## 1. Build a fresh .exe for the release
-
-```
-build.bat
-```
-
-This produces `dist\AutoSmokeAPI\AutoSmokeAPI.exe` (plus its `_internal\` support folder).
-
-## 2. Zip the dist folder
-
-In PowerShell from the project root:
-
-```powershell
-Compress-Archive -Path dist\AutoSmokeAPI -DestinationPath AutoSmokeAPI-v1.0.0.zip -CompressionLevel Optimal
-```
-
-Or just right-click `dist\AutoSmokeAPI\` in Explorer → **Send to → Compressed (zipped) folder** → rename it to `AutoSmokeAPI-v1.0.0.zip`.
-
-Bump `v1.0.0` to whatever you're releasing (`v1.0.1`, `v1.1.0`, etc.). Use [semantic versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
-
-## 3. Tag the commit
-
-A GitHub release is anchored to a git tag. Create one and push it:
+## 1. Work on a feature
 
 ```bash
-git tag -a v1.0.0 -m "AutoSmokeAPI v1.0.0"
-git push origin v1.0.0
+git switch develop
+git switch -c feature/my-change
+# commit, then:
+git switch develop
+git merge --no-ff feature/my-change
+git branch -d feature/my-change
 ```
 
-The `-a` flag makes it an "annotated" tag (the kind GitHub wants for releases).
+Run the tests before merging: `pip install -r requirements-dev.txt` once, then `python -m pytest -n 4`.
 
-## 4. Create the release on GitHub
-
-1. Open your repo on GitHub: <https://github.com/Maxterino/AutoSmokeAPI>
-2. Click **Releases** in the right sidebar (or go to `…/releases`)
-3. Click **Draft a new release**
-4. **Choose a tag**: pick the `v1.0.0` tag you just pushed
-5. **Release title**: `AutoSmokeAPI v1.0.0` (or something nicer like `v1.0.0 - Initial release`)
-6. **Describe this release**: paste the changelog (template below)
-7. **Attach binaries**: drag `AutoSmokeAPI-v1.0.0.zip` into the "Attach binaries" box
-8. Leave **Set as a pre-release** unchecked (or check it if it's a beta)
-9. Leave **Set as the latest release** checked
-10. Click **Publish release**
-
-Done. The zip will now appear under `…/releases/latest` and users can download it.
-
-## 5. Release notes template
-
-```markdown
-## What's new in v1.0.0
-
-- Initial public release
-- One-click SmokeAPI patching for many games at once
-- Auto-scan finds every game with a Steamworks DLL on every drive
-- Drag-and-drop or browse for individual `steam_api(64).dll` files
-- Steam header art shown next to each game
-- Detects 32-bit vs 64-bit from PE header
-- Built-in SmokeAPI update check - click "Update available!" to fetch the latest from acidicoala's repo
-
-## Install
-
-1. Download `AutoSmokeAPI-v1.0.0.zip` below
-2. Unzip anywhere (e.g. Desktop)
-3. Double-click `AutoSmokeAPI.exe`
-
-No Python, no installation. Windows SmartScreen may show "unknown publisher" on first run - click **More info → Run anyway**.
-
-## Credits
-
-- SmokeAPI by [acidicoala](https://github.com/acidicoala/SmokeAPI)
-- GUI by [Maxterino](https://github.com/Maxterino/AutoSmokeAPI)
-```
-
-## 6. Future releases
-
-For every subsequent release:
+## 2. Prepare the release
 
 ```bash
-# 1. Bump the version in version_info.txt (filevers + ProductVersion + FileVersion strings)
-# 2. Rebuild
-build.bat
-
-# 3. Zip
-Compress-Archive -Path dist\AutoSmokeAPI -DestinationPath AutoSmokeAPI-v1.0.1.zip -CompressionLevel Optimal
-
-# 4. Tag + push
-git commit -am "Release v1.0.1"
-git tag -a v1.0.1 -m "AutoSmokeAPI v1.0.1"
-git push && git push origin v1.0.1
-
-# 5. On GitHub: Draft a new release → tag v1.0.1 → upload the zip → Publish
+git switch -c release/1.3.0 develop
 ```
+
+1. Set the version in `version.py` and `version_info.txt`. A test checks that they match.
+2. Add the changes to `CHANGELOG.md`.
+3. Refresh the bundled anti-cheat list: `python tools/refresh_anticheat.py`
+4. Run the tests and commit: `git commit -am "chore: prepare release 1.3.0"`
+
+## 3. Test the build
+
+The window tests only run on your own PC, so run all tests there first: `python -m pytest -n 4`.
+
+```bash
+git push -u origin release/1.3.0
+```
+
+GitHub now makes a trial build, without publishing anything:
+
+1. Open <https://github.com/Maxterino/AutoSmokeAPI/actions> and click the newest **Release** run. It takes a few minutes.
+2. When it is green, download **release** under **Artifacts**. The zip for users is inside it.
+3. Unzip that one, start the app, and patch and revert a game.
+
+Fix problems on the release branch and push again. To build on your own PC instead, run `build.bat`. It deletes `build\` and `dist\` first, including a game list saved by an app you ran from `dist\`.
+
+## 4. Finish the release
+
+```bash
+git switch main
+git merge --no-ff release/1.3.0
+git tag -a v1.3.0 -m "AutoSmokeAPI v1.3.0"
+git switch develop
+git merge --no-ff release/1.3.0
+git push origin main develop v1.3.0
+git branch -d release/1.3.0
+git push origin --delete release/1.3.0
+```
+
+Pushing the tag starts the real build. It ends with a **draft** release that only you can see, with the zip, the changelog, the SHA-256 and the VirusTotal link filled in. The tag has to match `version.py`, or the build stops.
+
+## 5. Scan it with VirusTotal
+
+The link in the draft only works after you upload the zip once. No account is needed.
+
+1. Open <https://github.com/Maxterino/AutoSmokeAPI/releases>, open the **Draft** and download its zip. Use this one, not the trial build: every build has its own SHA-256.
+2. Go to <https://www.virustotal.com>, click **Choose file**, pick the zip and confirm the upload. Uploaded files are public, which is fine for a release.
+3. Wait until the scan is done, usually a few minutes.
+4. Click the **VirusTotal report** link in the draft. It should open the same report. If it says the file isn't found, you uploaded another zip.
+
+A few warnings are normal for an unsigned Python program that replaces DLLs. Look at who warns:
+
+- **Only a few, with names like `Generic`, `ML`, `AI` or `Heuristic`:** most likely false alarms.
+- **Many scanners, or several big ones (Microsoft, Kaspersky, Bitdefender, ESET):** don't publish yet. Compare with the report of the previous release and find out what changed.
+- **Microsoft warns and you are sure it is wrong:** report it at <https://www.microsoft.com/en-us/wdsi/filesubmission> as a software developer. Defender is what most users have.
+
+## 6. Publish
+
+Open the draft on GitHub, click the pencil, check the text, keep **Set as the latest release** checked and click **Publish release**.
+
+The app compares the tag with its own version to show **Update available!**. Pre-releases are not offered to users.
 
 ## Tips
 
-- The first time a user downloads your .exe, Windows SmartScreen will show "Windows protected your PC" because the binary isn't code-signed. They click **More info → Run anyway**. To make this disappear permanently you'd need an EV code signing certificate (~$200-400/year), which probably isn't worth it for a free tool.
-- If a release zip turns out broken, you can edit the release on GitHub (delete the old asset, upload a new one). The download URL stays the same since it's based on the asset filename.
-- Don't delete old releases - older users may still be downloading them. Just publish a new one and GitHub will surface it as "latest".
+- Windows SmartScreen warns because the `.exe` isn't code-signed. Users click **More info → Run anyway**. Only a paid certificate removes the warning.
+- If a release zip is broken, release a new version, such as `1.3.1`. Replacing the file breaks its SHA-256, virus scan and signed record.
+- Don't delete old releases. GitHub always shows the newest as "latest".
