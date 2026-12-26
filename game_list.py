@@ -33,7 +33,7 @@ from core import (
     Game,
     game_root_for,
 )
-from popups import Tooltip
+from popups import ICON_FONT, ICON_SETTINGS, Tooltip
 from theme import (
     COLOR_ACCENT,
     COLOR_ACCENT_DARK,
@@ -430,14 +430,14 @@ class GameList(ctk.CTkFrame):
         self._rebuild()
 
     def _make_fonts(self):
-        def make(size, *style):
+        def make(size, *style, family=FONT_FAMILY):
             return tkfont.Font(
-                self, family=FONT_FAMILY, size=-self.px(size),
+                self, family=family, size=-self.px(size),
                 weight="bold" if "bold" in style else "normal",
                 slant="italic" if "italic" in style else "roman", underline="underline" in style,
             )
         self._fonts = {
-            "name": make(15, "bold"), "path": make(11), "files": make(11, "underline"), "small": make(10, "bold"), "icon": make(11, "bold"),
+            "name": make(15, "bold"), "path": make(11), "files": make(11, "underline"), "small": make(10, "bold"), "icon": make(11, "bold"), "gear": make(13, family=ICON_FONT),
             "chip": make(9, "italic"), "empty": make(13), "link": make(13, "underline"),
         }
 
@@ -675,7 +675,7 @@ class GameList(ctk.CTkFrame):
 
         for name, label, font, fore, hover_fill in (
             ("open", "Open folder", "small", COLOR_TEXT, COLOR_CARD_HOVER),
-            ("settings", "⋯", "icon", COLOR_TEXT, COLOR_CARD_HOVER),
+            ("settings", ICON_SETTINGS, "gear", COLOR_TEXT, COLOR_CARD_HOVER),
             ("remove", "✕", "icon", COLOR_DANGER, COLOR_BADGE_HOVER_DANGER),
         ):
             zone = zones.get(name)

@@ -2,6 +2,12 @@
 
 ## 1.2.0
 
+Merry Christmas! 🎄
+
+This is the biggest AutoSmokeAPI update so far. Patching and reverting are much safer for your game files, you get a warning before patching online games, and large game lists are faster and easier to search. From now on, AutoSmokeAPI can also update itself with one click.
+
+Coming from 1.1.0? Download this version by hand one last time. Games you already patched keep working and can still be reverted.
+
 ### New
 - **Warning for online games.** Before patching, AutoSmokeAPI checks for anti-cheat and online features and lets you skip those games, cancel, or continue at your own risk.
 - **Hook file choice.** Hook mode can use `version.dll`, `winhttp.dll` or `winmm.dll`, automatically or by choice ([#1](https://github.com/Maxterino/AutoSmokeAPI/issues/1)).
@@ -9,7 +15,7 @@
 - **Search, filter and sort** the game list. Patch, Revert and the list buttons only affect the games that are shown.
 - **One card per game.** A game with several steam_api files is one card, which you can open to pick single files.
 - **Verifiable downloads.** Releases are built by GitHub from the public source code, with a SHA-256 checksum and a virus scan.
-- **⋯ button per game** to see what was detected and pick the right `.exe`.
+- **Gear button per game** to see what was detected and pick the right `.exe`.
 - Drop a whole game folder onto the window to add it.
 - Rest the mouse on a path to see all of it.
 
@@ -37,6 +43,7 @@
 - Cancelling a scan keeps what was found.
 - More games get their image, and failed image downloads are tried again.
 - Clicking an open dropdown menu closes it.
+- The game settings and online warning windows show the AutoSmokeAPI logo.
 
 ## 1.1.0
 

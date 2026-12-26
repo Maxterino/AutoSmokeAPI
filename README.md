@@ -80,7 +80,7 @@ Each game gets its Steam header image, an x86/x64 badge, and a status badge:
 - **BROKEN** - only half of a patch is left. Click **Revert**, or verify the game's files in Steam if that doesn't help
 - **OTHER MOD** - another unlocker or mod is installed. AutoSmokeAPI won't touch it; remove it first
 
-Click **⋯** on a game to see what was detected, or to pick the right `.exe` yourself.
+Click the **gear** on a game to see what was detected, or to pick the right `.exe` yourself.
 
 ### Finding games in the list
 

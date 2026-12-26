@@ -1135,3 +1135,20 @@ def test_update_buttons_are_round_and_push_nothing_down(open_app):
         window.update()
         assert button.winfo_width() == button.winfo_height()
     assert window.patch_btn.winfo_rooty() == before
+
+
+@pytest.mark.parametrize("kind", ["settings", "warning"])
+def test_dialogs_show_the_logo_in_their_title_bar(open_app, games, monkeypatch, kind):
+    import dialogs as dialogs_module
+    icons = []
+    monkeypatch.setattr(tkinter.Wm, "wm_iconbitmap", lambda _self, bitmap=None, default=None: icons.append(bitmap))
+    monkeypatch.setattr(tkinter.Wm, "iconbitmap", tkinter.Wm.wm_iconbitmap)
+    window = open_app(games(1))
+    icons.clear()
+    if kind == "settings":
+        dialogs_module.GameSettingsDialog(window, next(iter(window.rows.values())).game, "x")
+    else:
+        dialogs_module.OnlineWarningDialog(window, [("Apex", EAC)])
+    pump_for(window, 0.5)  # CustomTkinter sets its own icon after 0.2 seconds
+    assert icons and set(icons) == {str(dialogs_module.LOGO_ICO)}
+    assert dialogs_module.LOGO_ICO.is_file()
