@@ -2,6 +2,12 @@
 
 ## 1.2.0
 
+Merry Christmas! 🎄
+
+This is the biggest AutoSmokeAPI update so far. Patching and reverting are much safer for your game files, you get a warning before patching online games, and large game lists are faster and easier to search. From now on, AutoSmokeAPI can also update itself with one click.
+
+Coming from 1.1.0? Download this version by hand one last time. Games you already patched keep working and can still be reverted.
+
 ### New
 - **Warning for online games.** Before patching, AutoSmokeAPI checks for anti-cheat and online features and lets you skip those games, cancel, or continue at your own risk.
 - **Hook file choice.** Hook mode can use `version.dll`, `winhttp.dll` or `winmm.dll`, automatically or by choice ([#1](https://github.com/Maxterino/AutoSmokeAPI/issues/1)).
