@@ -1543,6 +1543,10 @@ def main():
     if not SMOKEAPI_DIR.exists():
         root = tk.Tk()
         root.withdraw()
+        try:
+            root.iconbitmap(str(LOGO_ICO))
+        except tk.TclError:
+            pass  # the logo is missing too
         messagebox.showerror(
             "Missing SmokeAPI folder",
             f"Could not find SmokeAPI files at:\n{SMOKEAPI_DIR}\n\n"
