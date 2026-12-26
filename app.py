@@ -27,7 +27,6 @@ except ImportError:
 
 import self_update
 from core import (
-    APP_DIR,
     ARCH_32,
     ARCH_64,
     METHOD_HOOK,
@@ -80,6 +79,8 @@ from theme import (
     COLOR_WARNING_TEXT,
     COLOR_BADGE_HOVER_DANGER,
     FONT_FAMILY,
+    LOGO_ICO,
+    LOGO_PNG,
     plain_button,
 )
 from updates import (
@@ -95,9 +96,6 @@ from version import APP_VERSION
 # Running as AutoSmokeAPI.exe, not from the source code.
 IS_BUILT = getattr(sys, "frozen", False)
 
-LOGO_DIR = APP_DIR / "logo"
-LOGO_ICO = LOGO_DIR / "smokeapilogotransparanticon.ico"
-LOGO_PNG = LOGO_DIR / "smokeapilogotransparant.png"
 LOGO_HEIGHT = 36  # as tall as the title next to it
 
 GUI_REPO_URL = f"https://github.com/{APP_REPO}"

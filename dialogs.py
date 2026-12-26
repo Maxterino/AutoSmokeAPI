@@ -16,6 +16,7 @@ from theme import (
     COLOR_TEXT,
     COLOR_TEXT_DIM,
     FONT_FAMILY,
+    LOGO_ICO,
     accent_button,
     plain_button,
 )
@@ -27,6 +28,7 @@ class _Dialog(ctk.CTkToplevel):
     def __init__(self, parent, title: str):
         super().__init__(parent, fg_color=COLOR_BG)
         self.title(title)
+        self.iconbitmap()
         self.resizable(False, False)
         self.result: str | None = None
         self.protocol("WM_DELETE_WINDOW", self.destroy)
@@ -35,6 +37,13 @@ class _Dialog(ctk.CTkToplevel):
         self.body.pack(fill="both", expand=True, padx=20, pady=(18, 10))
         self.buttons = ctk.CTkFrame(self, fg_color="transparent")
         self.buttons.pack(fill="x", padx=20, pady=(4, 18))
+
+    def iconbitmap(self, *_args, **_options):
+        """Always our logo. CustomTkinter sets its own icon shortly after a window opens."""
+        try:
+            super().iconbitmap(str(LOGO_ICO))
+        except tk.TclError:
+            pass  # the file is missing
 
     def _close(self, result: str | None):
         self.result = result

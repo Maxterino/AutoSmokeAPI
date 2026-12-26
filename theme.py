@@ -1,7 +1,13 @@
-"""Colours, fonts and the two button styles used everywhere."""
+"""Logo, colours, fonts and the two button styles used everywhere."""
 from __future__ import annotations
 
 import customtkinter as ctk
+
+from core import APP_DIR
+
+LOGO_DIR = APP_DIR / "logo"
+LOGO_ICO = LOGO_DIR / "smokeapilogotransparanticon.ico"
+LOGO_PNG = LOGO_DIR / "smokeapilogotransparant.png"
 
 # Each color is (light_mode, dark_mode). CustomTkinter widgets that accept
 # a tuple here will auto-switch when ctk.set_appearance_mode() changes.

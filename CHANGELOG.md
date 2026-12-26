@@ -43,6 +43,7 @@ Coming from 1.1.0? Download this version by hand one last time. Games you alread
 - Cancelling a scan keeps what was found.
 - More games get their image, and failed image downloads are tried again.
 - Clicking an open dropdown menu closes it.
+- The game settings and online warning windows show the AutoSmokeAPI logo.
 
 ## 1.1.0
 
